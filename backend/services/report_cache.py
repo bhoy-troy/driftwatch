@@ -21,15 +21,23 @@ def empty_cache() -> dict[str, Any]:
     }
 
 
-def load_report_cache(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return empty_cache()
-    data = json.loads(path.read_text())
+def parse_report_cache(raw: bytes | str | dict) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        data = raw
+    else:
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        data = json.loads(text)
     packages = data.get("packages") or []
     packages.sort(key=lambda p: p.get("name", "").lower())
     data["packages"] = packages
     data["summary"] = _summarize(packages)
     return data
+
+
+def load_report_cache(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return empty_cache()
+    return parse_report_cache(path.read_text())
 
 
 def _summarize(packages: list[dict[str, Any]]) -> dict[str, int]:
