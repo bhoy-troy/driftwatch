@@ -1,0 +1,4 @@
+# Managed by Ansible role driftwatch_refresh — do not edit by hand.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+{{ driftwatch_refresh_schedule }} {{ driftwatch_refresh_user }} set -a; source {{ driftwatch_env_file }}; set +a; {{ driftwatch_repo_path }}/scripts/publish_report.sh >> {{ driftwatch_refresh_log_file }} 2>&1

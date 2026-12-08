@@ -1,0 +1,35 @@
+---
+# Absolute path to a Driftwatch checkout on the target host.
+driftwatch_repo_path: /opt/driftwatch
+
+# User that owns the checkout and runs the cron job.
+driftwatch_refresh_user: driftwatch
+
+# Compose invocation used by scripts/publish_report.sh.
+# Examples: "podman compose" or "docker compose"
+driftwatch_compose_cmd: "podman compose"
+
+# cron.d schedule (minute hour day month weekday).
+driftwatch_refresh_schedule: "30 6 * * *"
+
+# Where to publish data/report-cache.json after refresh.
+# Local path or s3://bucket/key. Empty → leave file in the repo data/ dir.
+driftwatch_report_cache_output: ""
+
+# Optional cron log file (empty → append to /var/log/driftwatch-refresh.log).
+driftwatch_refresh_log_file: /var/log/driftwatch-refresh.log
+
+# Install host packages when missing (podman/docker, cronie/cron, awscli for S3).
+driftwatch_ensure_prereqs: true
+
+# Package manager module: auto | dnf | yum | apt
+driftwatch_pkg_mgr: auto
+
+# Optional: clone the repo when driftwatch_repo_path is missing.
+driftwatch_clone_repo: false
+driftwatch_git_repo: ""
+driftwatch_git_version: main
+
+# Paths installed by this role.
+driftwatch_env_file: /etc/driftwatch/refresh.env
+driftwatch_cron_file: /etc/cron.d/driftwatch-refresh

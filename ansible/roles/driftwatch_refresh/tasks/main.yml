@@ -1,0 +1,106 @@
+---
+- name: Resolve package manager
+  ansible.builtin.set_fact:
+    driftwatch_pkg_mgr_effective: "{{ driftwatch_pkg_mgr if driftwatch_pkg_mgr != 'auto' else (ansible_pkg_mgr if ansible_pkg_mgr in ['dnf', 'yum', 'apt'] else 'dnf') }}"
+
+- name: Select compose engine package
+  when: driftwatch_ensure_prereqs | bool
+  ansible.builtin.set_fact:
+    driftwatch_compose_package: "{{ 'podman' if 'podman' in driftwatch_compose_cmd else ('docker.io' if driftwatch_pkg_mgr_effective == 'apt' else 'docker') }}"
+
+- name: Select cron package
+  when: driftwatch_ensure_prereqs | bool
+  ansible.builtin.set_fact:
+    driftwatch_cron_package: "{{ 'cron' if driftwatch_pkg_mgr_effective == 'apt' else 'cronie' }}"
+
+- name: Build prerequisite package list
+  when: driftwatch_ensure_prereqs | bool
+  ansible.builtin.set_fact:
+    driftwatch_prereq_packages: "{{ [driftwatch_compose_package, driftwatch_cron_package] + (['awscli'] if (driftwatch_report_cache_output | string).startswith('s3://') else []) }}"
+
+- name: Install prerequisite packages
+  when: driftwatch_ensure_prereqs | bool
+  ansible.builtin.package:
+    name: "{{ driftwatch_prereq_packages }}"
+    state: present
+
+- name: Ensure refresh user exists
+  ansible.builtin.user:
+    name: "{{ driftwatch_refresh_user }}"
+    system: true
+    create_home: true
+    shell: /bin/bash
+    state: present
+
+- name: Clone Driftwatch repo when enabled
+  when: driftwatch_clone_repo | bool
+  ansible.builtin.git:
+    repo: "{{ driftwatch_git_repo }}"
+    dest: "{{ driftwatch_repo_path }}"
+    version: "{{ driftwatch_git_version }}"
+    update: false
+  become_user: "{{ driftwatch_refresh_user }}"
+
+- name: Require Driftwatch checkout
+  ansible.builtin.stat:
+    path: "{{ driftwatch_repo_path }}/compose.yaml"
+  register: driftwatch_compose_stat
+
+- name: Fail when checkout is missing
+  when: not driftwatch_compose_stat.stat.exists
+  ansible.builtin.fail:
+    msg: >-
+      {{ driftwatch_repo_path }}/compose.yaml not found.
+      Place a Driftwatch checkout there, or set driftwatch_clone_repo=true
+      with driftwatch_git_repo.
+
+- name: Require publish script in checkout
+  ansible.builtin.stat:
+    path: "{{ driftwatch_repo_path }}/scripts/publish_report.sh"
+  register: driftwatch_publish_stat
+
+- name: Fail when publish script is missing
+  when: not driftwatch_publish_stat.stat.exists
+  ansible.builtin.fail:
+    msg: >-
+      {{ driftwatch_repo_path }}/scripts/publish_report.sh not found.
+      Update the checkout to a revision that includes the publish wrapper.
+
+- name: Ensure publish script is executable
+  ansible.builtin.file:
+    path: "{{ driftwatch_repo_path }}/scripts/publish_report.sh"
+    mode: "0755"
+
+- name: Ensure config directory exists
+  ansible.builtin.file:
+    path: "{{ driftwatch_env_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install refresh environment file
+  ansible.builtin.template:
+    src: refresh.env.j2
+    dest: "{{ driftwatch_env_file }}"
+    owner: root
+    group: "{{ driftwatch_refresh_user }}"
+    mode: "0640"
+
+- name: Ensure log file exists
+  ansible.builtin.file:
+    path: "{{ driftwatch_refresh_log_file }}"
+    state: touch
+    owner: "{{ driftwatch_refresh_user }}"
+    group: "{{ driftwatch_refresh_user }}"
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve
+
+- name: Install cron.d entry
+  ansible.builtin.template:
+    src: driftwatch-refresh.cron.j2
+    dest: "{{ driftwatch_cron_file }}"
+    owner: root
+    group: root
+    mode: "0644"
