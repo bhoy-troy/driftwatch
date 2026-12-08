@@ -23,7 +23,9 @@
 | `backend/main.py` | Attach `ReportStore`; drop refresh flags; drop Anitya/Koji from app if unused |
 | `backend/api/routes.py` | Async load via store; remove report refresh / package refresh / live-fetch |
 | `backend/api/schemas.py` | Drop unused refresh report schemas; expose TTL hours on config |
-| `scripts/refresh_report.py` | Still writes local `report_cache_file` (unchanged writer role) |
+| `scripts/refresh_report.py` | Cron builder; `--output` local path or `s3://` (AWS CLI upload) |
+| `backend/services/report_output.py` | Save report JSON to path or `aws s3 cp` to S3 |
+| `tests/test_report_output.py` | Local save + mocked `aws` S3 publish |
 | `tests/test_uri_fetch.py` | URI scheme unit tests |
 | `tests/test_report_store.py` | TTL / stale / single-flight tests |
 | `tests/test_routes.py`, `tests/conftest.py` | Read path + removed endpoints |
@@ -607,44 +609,169 @@ git commit -m "feat: remove in-app package refresh from UI"
 
 ---
 
-### Task 6: Docs, compose, CLI defaults
+### Task 6: Cron writer — local file or S3 via AWS CLI
 
 **Files:**
-- Modify: `README.md`
-- Modify: `CLAUDE.md`
-- Modify: `compose.yaml`
-- Modify: `scripts/refresh_report.py` (docstring paths; still writes `settings.report_cache_file`)
+- Create: `backend/services/report_output.py`
+- Create: `tests/test_report_output.py`
+- Modify: `backend/services/report.py` (batch progress callback / `cache_path` becomes destination-aware via `save_report_output`)
+- Modify: `scripts/refresh_report.py`
+- Modify: `backend/config.py` — add `report_cache_output` (default same as local cache path)
+- Modify: `README.md`, `CLAUDE.md`, `compose.yaml`
 
-- [ ] **Step 1: README config table**
+- [ ] **Step 1: Failing tests for output helper**
 
-Replace `DRIFTWATCH_REPORT_CACHE_FILE` (API) with:
+```python
+# tests/test_report_output.py
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
 
-| `DRIFTWATCH_REPORT_CACHE_URI` | `data/report-cache.json` | Report JSON source (path, `file://`, `https://`, `s3://`) |
-| `DRIFTWATCH_REPORT_CACHE_TTL_HOURS` | `6` | In-memory snapshot TTL |
-| `DRIFTWATCH_REPORT_CACHE_FILE` | `data/report-cache.json` | Local path for `scripts/refresh_report.py` output |
+import pytest
 
-Document: web app is read-only; regenerate via cron/`scripts/refresh_report.py`; upload to S3/HTTP out of band if URI is remote.
+from backend.services.report_output import save_report_output
 
-Remove docs for `POST /api/report/refresh`, refresh status, and per-row refresh.
 
-- [ ] **Step 2: CLAUDE.md — same API/config updates**
+def test_save_local_atomic(tmp_path: Path):
+    dest = tmp_path / "out" / "report-cache.json"
+    data = {"packages": [], "generated_at": "2026-01-01T00:00:00Z"}
+    save_report_output(str(dest), data)
+    assert json.loads(dest.read_text())["generated_at"] == "2026-01-01T00:00:00Z"
+    assert not dest.with_suffix(dest.suffix + ".tmp").exists()
 
-- [ ] **Step 3: compose.yaml**
 
-Pass through:
+def test_save_s3_uses_aws_cli(tmp_path: Path, monkeypatch):
+    calls = []
 
-```yaml
-- DRIFTWATCH_REPORT_CACHE_URI=${DRIFTWATCH_REPORT_CACHE_URI:-/app/data/report-cache.json}
-- DRIFTWATCH_REPORT_CACHE_TTL_HOURS=${DRIFTWATCH_REPORT_CACHE_TTL_HOURS:-6}
+    def fake_run(cmd, check, capture_output=True, text=True):
+        calls.append(cmd)
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("backend.services.report_output.subprocess.run", fake_run)
+    data = {"packages": [{"name": "curl", "status": "unmapped", "upstream": None, "mapped": True, "versions": {}}]}
+    save_report_output("s3://my-bucket/driftwatch/report-cache.json", data, staging_dir=tmp_path)
+    assert calls, "expected aws s3 cp"
+    assert calls[0][0] == "aws"
+    assert calls[0][1:3] == ["s3", "cp"]
+    assert calls[0][-1] == "s3://my-bucket/driftwatch/report-cache.json"
+    # staging file was written
+    staged = list(tmp_path.glob("*.json"))
+    assert staged
 ```
 
-Keep optional `refresh` service for local/dev writing into the mounted `./data` volume.
+- [ ] **Step 2: Run — expect FAIL**
 
-- [ ] **Step 4: Commit**
+Run: `pytest tests/test_report_output.py -v`
+
+- [ ] **Step 3: Implement `save_report_output`**
+
+```python
+# backend/services/report_output.py
+from __future__ import annotations
+
+import logging
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from backend.services.report_cache import save_report_cache
+
+logger = logging.getLogger(__name__)
+
+
+def save_report_output(
+    destination: str,
+    data: dict[str, Any],
+    *,
+    staging_dir: Path | None = None,
+) -> None:
+    """Write report JSON to a local path or publish to s3:// via AWS CLI."""
+    dest = destination.strip()
+    parsed = urlparse(dest)
+    if parsed.scheme == "s3":
+        _save_s3(dest, data, staging_dir=staging_dir)
+        return
+    if parsed.scheme in ("", "file"):
+        path = Path(dest) if parsed.scheme == "" else Path(parsed.path)
+        save_report_cache(path, data)
+        return
+    raise ValueError(f"unsupported report output destination: {dest!r}")
+
+
+def _save_s3(s3_uri: str, data: dict[str, Any], *, staging_dir: Path | None) -> None:
+    if staging_dir is None:
+        staging_dir = Path(tempfile.mkdtemp(prefix="driftwatch-report-"))
+        cleanup_dir = True
+    else:
+        staging_dir = Path(staging_dir)
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        cleanup_dir = False
+    stage = staging_dir / "report-cache.json"
+    try:
+        save_report_cache(stage, data)
+        cmd = ["aws", "s3", "cp", str(stage), s3_uri]
+        logger.info("Publishing report cache → %s", s3_uri)
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+    finally:
+        if cleanup_dir:
+            stage.unlink(missing_ok=True)
+            staging_dir.rmdir()
+```
+
+Wire `build_report(..., cache_destination=...)` so each batch calls `save_report_output` instead of `save_report_cache(Path)`. Keep a stable staging dir for the whole run when destination is S3 (pass one temp dir into `build_report`).
+
+- [ ] **Step 4: Update `scripts/refresh_report.py`**
+
+```python
+parser.add_argument(
+    "--output",
+    default=settings.report_cache_output,
+    help="Local path or s3://bucket/key (S3 uses `aws s3 cp`)",
+)
+# ...
+await build_report(..., cache_destination=args.output)
+```
+
+Config:
+
+```python
+report_cache_output: str = str(_PROJECT_ROOT / "data" / "report-cache.json")
+```
+
+Env: `DRIFTWATCH_REPORT_CACHE_OUTPUT`.
+
+Cron examples in docstring:
+
+```text
+# local
+0 6 * * * cd /path/to/driftwatch && .venv/bin/python scripts/refresh_report.py
+
+# S3 (requires aws CLI + credentials)
+0 6 * * * cd /path/to/driftwatch && .venv/bin/python scripts/refresh_report.py --output s3://bucket/driftwatch/report-cache.json
+```
+
+- [ ] **Step 5: Docs + compose**
+
+README/CLAUDE:
+
+| `DRIFTWATCH_REPORT_CACHE_URI` | read source for the web app |
+| `DRIFTWATCH_REPORT_CACHE_TTL_HOURS` | in-memory TTL |
+| `DRIFTWATCH_REPORT_CACHE_OUTPUT` | cron writer destination (path or `s3://`) |
+
+Note: for S3 deploys set URI and OUTPUT to the same `s3://…` (app reads via fetcher/boto3 or HTTPS; writer uses AWS CLI).
+
+Remove in-app rebuild API docs.
+
+compose: pass `DRIFTWATCH_REPORT_CACHE_OUTPUT` for the refresh service (default `/app/data/report-cache.json`).
+
+- [ ] **Step 6: Tests PASS + commit**
 
 ```bash
-git add README.md CLAUDE.md compose.yaml scripts/refresh_report.py
-git commit -m "docs: URI report cache and external refresh model"
+pytest tests/test_report_output.py tests/test_report.py -v
+git add backend/services/report_output.py backend/services/report.py scripts/refresh_report.py backend/config.py tests/test_report_output.py README.md CLAUDE.md compose.yaml
+git commit -m "feat: refresh script writes local path or S3 via aws CLI"
 ```
 
 ---
@@ -692,7 +819,7 @@ git status
 | First-load failure → 503 | 2, 4 |
 | Read APIs unchanged shapes | 4 |
 | Remove report refresh / package row refresh / live-fetch | 4, 5 |
-| External cron writer remains | 6 (docs) + existing script |
+| Cron writer local path or s3:// via aws CLI | 6 |
 | No force-refresh | (none added) |
 | Docs migration | 6 |
 
@@ -703,3 +830,4 @@ git status
 - Prune must not write to remote URIs.
 - `boto3` optional via `[s3]` extra; unsupported without install raises clear error.
 - `POST /api/packages/refresh` intentionally kept (ELN list file, not report rebuild).
+- Writer uses **AWS CLI** for S3, not boto3; app fetcher may still use boto3 for `s3://` reads.

@@ -26,7 +26,7 @@ Separate **serving** the freshness report from **building** it.
 
 ```
 [cron / scripts/refresh_report.py] --> writes report JSON
-        |                              (local file, or ops upload to S3/HTTP)
+        |                              (local path, or s3:// via `aws s3 cp`)
         v
  DRIFTWATCH_REPORT_CACHE_URI  (file path | file:// | https:// | s3://)
         |
@@ -101,11 +101,20 @@ Disable or remove:
 
 Frontend: remove controls that call those endpoints (per-row refresh, full rebuild). Empty/missing cache messaging should point at regenerating the URI via cron/`scripts/refresh_report.py`, not at an in-app rebuild.
 
-### External writer
+### External writer (cron)
 
-Keep `scripts/refresh_report.py` (and package-list refresh) as the builder. Default write target remains a local path. Uploading that object to S3/HTTP is **out of band** (ops/cron), not part of this change.
+Keep `scripts/refresh_report.py` (and package-list refresh) as the builder. The cron script **owns** writing the finished report to the destination the app will read.
 
-`compose.yaml` refresh service remains optional for local/dev; production can omit it and point `REPORT_CACHE_URI` at a shared object.
+**Output destination** (`--output` / `DRIFTWATCH_REPORT_CACHE_OUTPUT`, defaulting to the local report cache path):
+
+| Destination | How it is written |
+| --- | --- |
+| Local path | Atomic write to that file (existing `.tmp` + replace behavior); partial writes after each batch stay on disk |
+| `s3://bucket/key` | Stage locally (temp file), then publish with the **AWS CLI** (`aws s3 cp …`). No boto3 in the writer. Partial batches update the staging file; upload after each batch (and at the end) so the object stays usable mid-run |
+
+Requires `aws` on `PATH` and normal AWS credentials/config when the destination is S3.
+
+`compose.yaml` refresh service remains optional for local/dev (file output into the mounted volume). Production cron can set output to `s3://…` and point `DRIFTWATCH_REPORT_CACHE_URI` at the same object (or an HTTPS URL to it).
 
 ## Error handling
 
@@ -127,9 +136,9 @@ No force-refresh env flag. No manual reload endpoint.
 ## Out of scope
 
 - Browser-direct fetch of the cache URI
-- `refresh_report.py` uploading to S3
 - Force-refresh / bypass-TTL API or env flag
 - Changing packages.txt / ignore.txt to URIs (report cache only)
+- Implementing S3 upload via boto3 in the writer (AWS CLI only)
 
 ## Migration notes
 
