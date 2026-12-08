@@ -104,3 +104,107 @@ class TestGetProjectByName:
         project = await anitya.get_project_by_name("idxd-config")
         assert project is not None
         assert project["id"] == 379854
+
+    @respx.mock
+    async def test_disambiguates_by_ecosystem(self, anitya):
+        """Same project name can exist in multiple ecosystems (curl C vs crates.io)."""
+        respx.get(
+            "https://release-monitoring.org/api/v2/projects/",
+            params={
+                "name": "curl",
+                "ecosystem": "https://curl.se",
+                "items_per_page": "25",
+            },
+        ).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "id": 381,
+                            "name": "curl",
+                            "ecosystem": "https://curl.se",
+                            "version": "8.23.0",
+                        }
+                    ],
+                    "total_items": 1,
+                },
+            )
+        )
+
+        project = await anitya.get_project_by_name("curl", ecosystem="https://curl.se")
+        assert project is not None
+        assert project["id"] == 381
+
+
+class TestGetUpstreamVersion:
+    @respx.mock
+    async def test_uses_fedora_mapping_only(self, anitya):
+        respx.get(
+            "https://release-monitoring.org/api/v2/packages/",
+            params={"name": "curl", "distribution": "Fedora"},
+        ).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "distribution": "Fedora",
+                            "ecosystem": "https://curl.se",
+                            "name": "curl",
+                            "project": "curl",
+                            "stable_version": "8.23.0",
+                            "version": "8.23.0",
+                        }
+                    ],
+                    "total_items": 1,
+                },
+            )
+        )
+
+        assert await anitya.get_upstream_version("curl") == "8.23.0"
+
+    @respx.mock
+    async def test_no_fedora_mapping_returns_none_even_if_same_name_project_exists(
+        self, anitya
+    ):
+        respx.get(
+            "https://release-monitoring.org/api/v2/packages/",
+            params={"name": "crontabs", "distribution": "Fedora"},
+        ).mock(return_value=httpx.Response(200, json={"items": [], "total_items": 0}))
+        # If these were called, they would wrongly supply an upstream.
+        respx.get("https://release-monitoring.org/api/v2/packages/").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "distribution": "openSUSE",
+                            "name": "crontabs",
+                            "project": "crontabs",
+                            "stable_version": "0.2.2",
+                            "version": "0.2.2",
+                        }
+                    ],
+                    "total_items": 1,
+                },
+            )
+        )
+        respx.get("https://release-monitoring.org/api/v2/projects/").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "id": 157689,
+                            "name": "crontabs",
+                            "version": "0.2.2",
+                            "stable_versions": ["0.2.2"],
+                        }
+                    ],
+                    "total_items": 1,
+                },
+            )
+        )
+
+        assert await anitya.get_upstream_version("crontabs") is None

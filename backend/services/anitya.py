@@ -49,11 +49,7 @@ class AnityaClient:
         return {}
 
     async def get_package_mapping(self, package_name: str, distribution: str | None = "Fedora") -> dict | None:
-        """Look up a package→project mapping.
-
-        When ``distribution`` is None, search packages by name across all
-        distributions (useful when Fedora has no mapping but another distro does).
-        """
+        """Look up a package→project mapping for a distribution (default Fedora)."""
         params: dict = {"name": package_name}
         if distribution is not None:
             params["distribution"] = distribution
@@ -61,35 +57,39 @@ class AnityaClient:
         items = data.get("items", [])
         return items[0] if items else None
 
-    async def get_project_by_name(self, name: str) -> dict | None:
-        """Look up an Anitya project by name (exact match preferred)."""
-        data = await self._get_json(
-            "/api/v2/projects/",
-            {"name": name, "items_per_page": 25},
-        )
+    async def get_project_by_name(
+        self, name: str, *, ecosystem: str | None = None
+    ) -> dict | None:
+        """Look up an Anitya project by name (and ecosystem when known).
+
+        Multiple Anitya projects can share a name (e.g. curl C library vs crates.io).
+        Prefer passing ``ecosystem`` from the Fedora package mapping so we never
+        attach an unrelated same-name project.
+        """
+        params: dict = {"name": name, "items_per_page": 25}
+        if ecosystem:
+            params["ecosystem"] = ecosystem
+        data = await self._get_json("/api/v2/projects/", params)
         items = data.get("items") or []
         needle = name.lower()
         for item in items:
-            if item.get("name", "").lower() == needle:
-                return item
+            if item.get("name", "").lower() != needle:
+                continue
+            if ecosystem and item.get("ecosystem") != ecosystem:
+                continue
+            return item
         return None
 
     async def get_upstream_version(self, package_name: str) -> str | None:
-        """Fedora mapping, then any-distro package mapping, then project name."""
+        """Upstream version from the Fedora package mapping only.
+
+        No same-name project or other-distro fallbacks — those attach the wrong
+        upstream for packages like crontabs / ambiguous names like curl.
+        """
         mapping = await self.get_package_mapping(package_name, "Fedora")
         if mapping is None:
-            mapping = await self.get_package_mapping(package_name, None)
-        if mapping is not None:
-            return mapping.get("stable_version") or mapping.get("version")
-
-        project = await self.get_project_by_name(package_name)
-        if project is None:
             return None
-        version = project.get("version")
-        if version:
-            return version
-        stables = project.get("stable_versions") or []
-        return stables[0] if stables else None
+        return mapping.get("stable_version") or mapping.get("version")
 
     async def close(self):
         await self._client.aclose()
