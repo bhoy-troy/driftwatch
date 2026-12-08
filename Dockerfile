@@ -14,6 +14,7 @@ COPY pyproject.toml ./
 RUN pip install --no-cache-dir .
 
 COPY backend/ ./backend/
+COPY scripts/ ./scripts/
 COPY --from=frontend /static ./static/
 
 EXPOSE 8000
