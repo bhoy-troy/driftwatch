@@ -103,18 +103,19 @@ Frontend: remove controls that call those endpoints (per-row refresh, full rebui
 
 ### External writer (cron)
 
-Keep `scripts/refresh_report.py` (and package-list refresh) as the builder. The cron script **owns** writing the finished report to the destination the app will read.
+Keep `scripts/refresh_report.py` (and package-list refresh) as the builder inside the compose `refresh` service. Production cron runs `scripts/publish_report.sh`, which **owns** staging, S3 publish, and cleanup:
 
-**Output destination** (`--output` / `DRIFTWATCH_REPORT_CACHE_OUTPUT`, defaulting to the local report cache path):
+1. Prepare ephemeral `DRIFTWATCH_DATA_DIR` (default `/tmp/driftwatch`); seed `ignore.txt` from the repo checkout
+2. `compose run --rm refresh` with that directory mounted at `/app/data`
+3. Publish with the **AWS CLI** (no boto3 in the writer):
+   - `DRIFTWATCH_S3_URI=s3://bucket/prefix/` → `aws s3 sync` of the data dir
+   - `DRIFTWATCH_S3_URI=s3://bucket/key/report-cache.json` (or `DRIFTWATCH_REPORT_CACHE_OUTPUT`) → `aws s3 cp` of `report-cache.json`
+   - Local path via `DRIFTWATCH_REPORT_CACHE_OUTPUT` → `cp` of `report-cache.json`
+4. Delete `DRIFTWATCH_DATA_DIR` **only after** publish succeeds
 
-| Destination | How it is written |
-| --- | --- |
-| Local path | Atomic write to that file (existing `.tmp` + replace behavior); partial writes after each batch stay on disk |
-| `s3://bucket/key` | Stage locally (temp file), then publish with the **AWS CLI** (`aws s3 cp …`). No boto3 in the writer. Partial batches update the staging file; upload after each batch (and at the end) so the object stays usable mid-run |
+Requires `aws` on `PATH` and normal AWS credentials/config for the cron user when the destination is S3.
 
-Requires `aws` on `PATH` and normal AWS credentials/config when the destination is S3.
-
-`compose.yaml` refresh service remains optional for local/dev (file output into the mounted volume). Production cron can set output to `s3://…` and point `DRIFTWATCH_REPORT_CACHE_URI` at the same object (or an HTTPS URL to it).
+`compose.yaml` uses `${DRIFTWATCH_DATA_DIR:-./data}:/app/data` so local/dev can keep `./data` while cron uses `/tmp/driftwatch`. Point the app’s `DRIFTWATCH_REPORT_CACHE_URI` at the same S3 object (or an HTTPS URL to it).
 
 ## Error handling
 

@@ -13,10 +13,14 @@
   ansible.builtin.set_fact:
     driftwatch_cron_package: "{{ 'cron' if driftwatch_pkg_mgr_effective == 'apt' else 'cronie' }}"
 
+- name: Detect S3 publish destination
+  ansible.builtin.set_fact:
+    driftwatch_needs_awscli: "{{ (driftwatch_s3_uri | string).startswith('s3://') or (driftwatch_report_cache_output | string).startswith('s3://') }}"
+
 - name: Build prerequisite package list
   when: driftwatch_ensure_prereqs | bool
   ansible.builtin.set_fact:
-    driftwatch_prereq_packages: "{{ [driftwatch_compose_package, driftwatch_cron_package] + (['awscli'] if (driftwatch_report_cache_output | string).startswith('s3://') else []) }}"
+    driftwatch_prereq_packages: "{{ [driftwatch_compose_package, driftwatch_cron_package] + (['awscli'] if driftwatch_needs_awscli else []) }}"
 
 - name: Install prerequisite packages
   when: driftwatch_ensure_prereqs | bool

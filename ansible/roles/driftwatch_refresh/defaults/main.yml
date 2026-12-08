@@ -9,11 +9,21 @@ driftwatch_refresh_user: driftwatch
 # Examples: "podman compose" or "docker compose"
 driftwatch_compose_cmd: "podman compose"
 
+# Ephemeral host directory mounted into the refresh container at /app/data.
+# Cleared before refresh and removed after a successful S3/local publish.
+driftwatch_data_dir: /tmp/driftwatch
+
 # cron.d schedule (minute hour day month weekday).
 driftwatch_refresh_schedule: "30 6 * * *"
 
-# Where to publish data/report-cache.json after refresh.
-# Local path or s3://bucket/key. Empty → leave file in the repo data/ dir.
+# Preferred publish destination for cron (S3).
+# - s3://bucket/prefix/           → aws s3 sync of driftwatch_data_dir
+# - s3://bucket/path/report-cache.json → aws s3 cp of report-cache.json
+# Empty falls back to driftwatch_report_cache_output.
+driftwatch_s3_uri: ""
+
+# Fallback destination: local path or s3://… (same rules as driftwatch_s3_uri).
+# Empty + empty s3_uri → leave files in driftwatch_data_dir (no cleanup).
 driftwatch_report_cache_output: ""
 
 # Optional cron log file (empty → append to /var/log/driftwatch-refresh.log).

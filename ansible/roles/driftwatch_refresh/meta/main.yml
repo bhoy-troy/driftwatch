@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   role_name: driftwatch_refresh
-  description: Install cron job that refreshes and publishes Driftwatch report-cache.json
+  description: Install cron job that refreshes in a container, syncs /tmp/driftwatch to S3, then cleans up
   license: MIT
   min_ansible_version: "2.14"
   platforms:

@@ -65,6 +65,14 @@ Optional one-shot refresh service:
 podman compose run --rm refresh
 ```
 
+Cron-oriented publish (ephemeral `/tmp/driftwatch` → S3 → cleanup):
+
+```bash
+DRIFTWATCH_S3_URI=s3://my-bucket/driftwatch/ ./scripts/publish_report.sh
+```
+
+See `ansible/README.md` for installing the refresh cron via the `driftwatch_refresh` role.
+
 ## Local development
 
 ### Backend
