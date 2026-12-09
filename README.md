@@ -23,16 +23,16 @@ Each row uses the **Fedora / ELN package name**. Upstream and distro columns are
 
 | Column | Source | How |
 | --- | --- | --- |
-| **Upstream** | [Anitya](https://release-monitoring.org/) | Fedora package mapping, then other-distro mapping / same-named project fallbacks |
+| **Upstream** | [Anitya](https://release-monitoring.org/) | **Fedora package mapping only** (ecosystem used to pick the correct project id) |
 | **Rawhide / F45 / EPEL10 / ELN** | [Koji](https://koji.fedoraproject.org/koji/) | Latest build for that package name on each tag |
 
-So a package can have Koji versions with no Anitya Upstream, and Upstream can still fill when there is an Anitya project but no Fedora mapping (`mapped: false` — shown as “no Rawhide mapping”).
+If Anitya has no Fedora mapping for a package, Upstream stays blank (`unmapped`) — Driftwatch does **not** guess via same-named projects or other distros (that wrongly attached e.g. rust `curl` or PyPI `crontabs`).
 
 ### Links in the table
 
 | UI element | Destination |
 | --- | --- |
-| Package name | Anitya project page when known, else Anitya name search |
+| Package name | Anitya project page when the Fedora mapping’s project id is known; plain text otherwise |
 | Upstream cell (version or `—`) | Fedora dist-git: `https://src.fedoraproject.org/rpms/<name>` |
 
 ## Features
@@ -64,6 +64,14 @@ Optional one-shot refresh service:
 ```bash
 podman compose run --rm refresh
 ```
+
+Cron-oriented publish (ephemeral `/tmp/driftwatch` → S3 → cleanup):
+
+```bash
+DRIFTWATCH_S3_URI=s3://my-bucket/driftwatch/ ./scripts/publish_report.sh
+```
+
+See `ansible/README.md` for installing the refresh cron via the `driftwatch_refresh` role.
 
 ## Local development
 

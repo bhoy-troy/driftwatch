@@ -60,6 +60,7 @@
           class="border-b border-cr-border bg-white px-3 py-2 text-left font-semibold"
         >
           <a
+            v-if="anityaUrl(pkg)"
             class="text-cr-link no-underline hover:underline"
             :href="anityaUrl(pkg)"
             target="_blank"
@@ -68,6 +69,7 @@
           >
             {{ pkg.name }}
           </a>
+          <span v-else>{{ pkg.name }}</span>
         </td>
         <td class="border-b border-cr-border bg-white px-3 py-2 text-left">
           <a
@@ -80,13 +82,6 @@
             <span v-if="pkg.upstream">{{ pkg.upstream }}</span>
             <span v-else class="text-cr-muted">—</span>
           </a>
-          <span
-            v-if="pkg.upstream && pkg.mapped === false"
-            class="ml-1.5 font-sans text-[10px] font-normal text-cr-muted"
-            title="No Rawhide mapping in release-monitoring.org; version from Anitya project"
-          >
-            (no RM mapping)
-          </span>
         </td>
         <td
           v-for="distro in visibleDistros"
@@ -148,8 +143,7 @@ function anityaUrl(pkg) {
   if (pkg.anitya_project_id != null) {
     return `https://release-monitoring.org/project/${pkg.anitya_project_id}`;
   }
-  const needle = pkg.anitya_project || pkg.name;
-  return `https://release-monitoring.org/projects/?name=${encodeURIComponent(needle)}`;
+  return null;
 }
 
 function fedoraSrcUrl(name) {

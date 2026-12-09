@@ -41,19 +41,12 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, int]:
     return summary
 
 
-def _version_from_project(project: dict[str, Any]) -> str | None:
-    version = project.get("version")
-    if version:
-        return version
-    stables = project.get("stable_versions") or []
-    return stables[0] if stables else None
-
-
 async def build_package_row(name: str, anitya, koji) -> dict[str, Any]:
     """Live-fetch one package (Anitya + Koji) into a report row.
 
-    Always surfaces package name + upstream version when Anitya knows the
-    project, even if there is no Fedora distribution mapping.
+    Upstream version and Anitya project links come only from the Fedora
+    package mapping. Never fall back to same-name or other-distro Anitya
+    projects (those attach unrelated upstreams, e.g. rust curl / PyPI crontabs).
     """
     checked_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     fedora_mapped = False
@@ -69,29 +62,17 @@ async def build_package_row(name: str, anitya, koji) -> dict[str, Any]:
             upstream = mapping.get("stable_version") or mapping.get("version")
             upstream_source = "fedora_mapping"
             anitya_project = mapping.get("project")
-        else:
-            # e.g. Fedora name accel-config maps elsewhere as openSUSE → idxd-config
-            mapping = await anitya.get_package_mapping(name, None)
-            if mapping is not None:
-                upstream = mapping.get("stable_version") or mapping.get("version")
-                upstream_source = "package_mapping"
-                anitya_project = mapping.get("project")
-            else:
-                project = await anitya.get_project_by_name(name)
+            ecosystem = mapping.get("ecosystem")
+            # Resolve project id with ecosystem so ambiguous names (curl) do not
+            # attach the first same-named project (crates.io rust curl).
+            if anitya_project:
+                project = await anitya.get_project_by_name(
+                    anitya_project, ecosystem=ecosystem
+                )
                 if project is not None:
-                    upstream = _version_from_project(project)
-                    upstream_source = "anitya_project"
-                    anitya_project = project.get("name")
                     anitya_project_id = project.get("id")
-
-        if anitya_project and anitya_project_id is None:
-            project = await anitya.get_project_by_name(anitya_project)
-            if project is not None:
-                anitya_project_id = project.get("id")
-                if not anitya_project:
-                    anitya_project = project.get("name")
-                if not upstream:
-                    upstream = _version_from_project(project)
+                    if not anitya_project:
+                        anitya_project = project.get("name")
     except Exception:
         logger.exception("Anitya failed for %s", name)
 

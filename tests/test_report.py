@@ -71,8 +71,71 @@ class TestSummarize:
 
 
 @respx.mock
-async def test_build_package_row_resolves_cross_distro_anitya_project(anitya):
-    """Fedora miss + any-distro package hit → project id for link."""
+async def test_build_package_row_no_fedora_mapping_ignores_same_name_project(anitya):
+    """No Fedora mapping ⇒ do not attach a same-named Anitya project (crontabs)."""
+
+    class CrontabsKoji:
+        async def get_versions_for_package(self, name: str):
+            return {
+                "rawhide": "1.11^20190603git9e74d6c",
+                "f45": "1.11^20190603git9e74d6c",
+                "epel10": None,
+                "eln": "1.11^20190603git9e74d6c",
+            }
+
+    respx.get(
+        "https://release-monitoring.org/api/v2/packages/",
+        params={"name": "crontabs", "distribution": "Fedora"},
+    ).mock(return_value=httpx.Response(200, json={"items": [], "total_items": 0}))
+    respx.get("https://release-monitoring.org/api/v2/packages/").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "distribution": "openSUSE",
+                        "name": "crontabs",
+                        "project": "crontabs",
+                        "stable_version": "0.2.2",
+                        "version": "0.2.2",
+                    }
+                ],
+                "total_items": 1,
+            },
+        )
+    )
+    respx.get("https://release-monitoring.org/api/v2/projects/").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": 157689,
+                        "name": "crontabs",
+                        "version": "0.2.2",
+                        "stable_versions": ["0.2.2"],
+                    }
+                ],
+                "total_items": 1,
+            },
+        )
+    )
+
+    row = await build_package_row("crontabs", anitya, CrontabsKoji())
+    assert row["name"] == "crontabs"
+    assert row["mapped"] is False
+    assert row["upstream"] is None
+    assert row["upstream_source"] is None
+    assert row["anitya_project"] is None
+    assert row["anitya_project_id"] is None
+    assert row["status"] == "unmapped"
+    assert row["versions"]["rawhide"] == "1.11^20190603git9e74d6c"
+    assert row["versions"]["eln"] == "1.11^20190603git9e74d6c"
+
+
+@respx.mock
+async def test_build_package_row_no_fedora_mapping_ignores_other_distro(anitya):
+    """No Fedora mapping ⇒ do not fill upstream from another distro's Anitya package."""
     respx.get(
         "https://release-monitoring.org/api/v2/packages/",
         params={"name": "accel-config", "distribution": "Fedora"},
@@ -97,19 +160,84 @@ async def test_build_package_row_resolves_cross_distro_anitya_project(anitya):
             },
         )
     )
+
+    row = await build_package_row("accel-config", anitya, FakeKoji())
+    assert row["mapped"] is False
+    assert row["upstream"] is None
+    assert row["upstream_source"] is None
+    assert row["anitya_project"] is None
+    assert row["anitya_project_id"] is None
+    assert row["status"] == "unmapped"
+    assert row["versions"]["rawhide"] == "4.1.8"
+
+
+@respx.mock
+async def test_build_package_row_fedora_mapping_disambiguates_curl_project(anitya):
+    """Fedora maps C curl; never attach crates.io curl (16813) by same name."""
     respx.get(
-        "https://release-monitoring.org/api/v2/projects/",
-        params={"name": "idxd-config", "items_per_page": "25"},
+        "https://release-monitoring.org/api/v2/packages/",
+        params={"name": "curl", "distribution": "Fedora"},
     ).mock(
         return_value=httpx.Response(
             200,
             json={
                 "items": [
                     {
-                        "id": 379854,
-                        "name": "idxd-config",
-                        "version": "4.1.9",
-                        "stable_versions": ["4.1.9"],
+                        "distribution": "Fedora",
+                        "ecosystem": "https://curl.se",
+                        "name": "curl",
+                        "project": "curl",
+                        "stable_version": "8.23.0",
+                        "version": "8.23.0",
+                    }
+                ],
+                "total_items": 1,
+            },
+        )
+    )
+    # Ambiguous name lookup without ecosystem would return rust curl first.
+    respx.get(
+        "https://release-monitoring.org/api/v2/projects/",
+        params={"name": "curl", "items_per_page": "25"},
+    ).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": 16813,
+                        "name": "curl",
+                        "ecosystem": "crates.io",
+                        "version": "0.4.51",
+                    },
+                    {
+                        "id": 381,
+                        "name": "curl",
+                        "ecosystem": "https://curl.se",
+                        "version": "8.23.0",
+                    },
+                ],
+                "total_items": 2,
+            },
+        )
+    )
+    respx.get(
+        "https://release-monitoring.org/api/v2/projects/",
+        params={
+            "name": "curl",
+            "ecosystem": "https://curl.se",
+            "items_per_page": "25",
+        },
+    ).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": 381,
+                        "name": "curl",
+                        "ecosystem": "https://curl.se",
+                        "version": "8.23.0",
                     }
                 ],
                 "total_items": 1,
@@ -117,14 +245,12 @@ async def test_build_package_row_resolves_cross_distro_anitya_project(anitya):
         )
     )
 
-    row = await build_package_row("accel-config", anitya, FakeKoji())
-    assert row["name"] == "accel-config"
-    assert row["mapped"] is False
-    assert row["upstream"] == "4.1.9"
-    assert row["upstream_source"] == "package_mapping"
-    assert row["anitya_project"] == "idxd-config"
-    assert row["anitya_project_id"] == 379854
-    assert row["status"] == "behind"
+    row = await build_package_row("curl", anitya, FakeKoji())
+    assert row["mapped"] is True
+    assert row["upstream"] == "8.23.0"
+    assert row["upstream_source"] == "fedora_mapping"
+    assert row["anitya_project"] == "curl"
+    assert row["anitya_project_id"] == 381
 
 
 @respx.mock
@@ -139,6 +265,7 @@ async def test_build_package_row_fedora_mapping_includes_project_id(anitya):
                 "items": [
                     {
                         "distribution": "Fedora",
+                        "ecosystem": "https://curl.se",
                         "name": "curl",
                         "project": "curl",
                         "stable_version": "8.12.1",
@@ -151,7 +278,11 @@ async def test_build_package_row_fedora_mapping_includes_project_id(anitya):
     )
     respx.get(
         "https://release-monitoring.org/api/v2/projects/",
-        params={"name": "curl", "items_per_page": "25"},
+        params={
+            "name": "curl",
+            "ecosystem": "https://curl.se",
+            "items_per_page": "25",
+        },
     ).mock(
         return_value=httpx.Response(
             200,
@@ -160,6 +291,7 @@ async def test_build_package_row_fedora_mapping_includes_project_id(anitya):
                     {
                         "id": 381,
                         "name": "curl",
+                        "ecosystem": "https://curl.se",
                         "version": "8.12.1",
                     }
                 ],

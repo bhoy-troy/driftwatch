@@ -1,0 +1,13 @@
+---
+# Deploy Driftwatch report-refresh cron on one or more hosts.
+#
+# Example:
+#   ansible-playbook -i inventory.ini ansible/playbooks/deploy_refresh_cron.yml \
+#     -e driftwatch_repo_path=/opt/driftwatch \
+#     -e driftwatch_data_dir=/tmp/driftwatch \
+#     -e driftwatch_s3_uri=s3://my-bucket/driftwatch/
+- name: Deploy Driftwatch refresh cron
+  hosts: driftwatch_refresh
+  become: true
+  roles:
+    - role: driftwatch_refresh

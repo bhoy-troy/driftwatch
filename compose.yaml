@@ -12,14 +12,15 @@ services:
       - DRIFTWATCH_REPORT_BATCH_CONCURRENCY=${DRIFTWATCH_REPORT_BATCH_CONCURRENCY:-2}
       - DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS=${DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS:-3}
     volumes:
-      - ./data:/app/data
+      # Local/dev default: ./data. Cron publish sets DRIFTWATCH_DATA_DIR=/tmp/driftwatch.
+      - ${DRIFTWATCH_DATA_DIR:-./data}:/app/data
 #    restart: unless-stopped
 
   refresh:
     container_name: driftwatch-refresh
     build: .
     volumes:
-      - ./data:/app/data
+      - ${DRIFTWATCH_DATA_DIR:-./data}:/app/data
     environment:
       - DRIFTWATCH_ANITYA_BASE_URL=${DRIFTWATCH_ANITYA_BASE_URL:-https://release-monitoring.org}
       - DRIFTWATCH_REPORT_BATCH_SIZE=${DRIFTWATCH_REPORT_BATCH_SIZE:-10}
