@@ -3,8 +3,7 @@
 # (or a local path), then delete the local data dir only after publish succeeds.
 #
 # Env:
-#   DRIFTWATCH_COMPOSE_CMD          default: "podman compose"
-#                                   (set to "docker compose" when needed)
+#   DRIFTWATCH_IMAGE                default: "driftwatch"
 #   DRIFTWATCH_DATA_DIR             ephemeral host dir mounted at /app/data
 #                                   default: /tmp/driftwatch
 #   DRIFTWATCH_S3_URI               preferred S3 destination:
@@ -21,9 +20,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+echo "ROOT -> ${ROOT}"
 cd "$ROOT"
 
-COMPOSE_CMD="${DRIFTWATCH_COMPOSE_CMD:-podman compose}"
+IMAGE="${DRIFTWATCH_IMAGE:-driftwatch}"
 DATA_DIR="${DRIFTWATCH_DATA_DIR:-/tmp/driftwatch}"
 OUTPUT="${DRIFTWATCH_S3_URI:-${DRIFTWATCH_REPORT_CACHE_OUTPUT:-}}"
 CACHE_FILE="${DATA_DIR}/report-cache.json"
@@ -31,6 +32,7 @@ SEED_IGNORE="${ROOT}/data/ignore.txt"
 
 prepare_data_dir() {
   mkdir -p "$DATA_DIR"
+
   # Fresh working tree for this run (ignore missing contents).
   find "$DATA_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   if [[ -f "$SEED_IGNORE" ]]; then
@@ -70,9 +72,11 @@ prepare_data_dir
 
 export DRIFTWATCH_DATA_DIR="$DATA_DIR"
 
-# Word-split intentionally so "podman compose" / "docker compose" work.
-# shellcheck disable=SC2086
-${COMPOSE_CMD} run --rm refresh
+echo "Building image..."
+podman build -q -t "$IMAGE" "$ROOT"
+
+podman run --rm -v "${DATA_DIR}:/app/data:Z" "$IMAGE" \
+  sh -c 'python scripts/refresh_packages.py && python scripts/refresh_report.py'
 
 if [[ ! -f "$CACHE_FILE" ]]; then
   echo "error: refresh finished but ${CACHE_FILE} is missing" >&2
@@ -89,6 +93,11 @@ if [[ "$OUTPUT" == s3://* ]]; then
 else
   publish_local "$OUTPUT"
 fi
+
+if [[ -n "${DRIFTWATCH_S3_URI:-}" ]]; then
+  aws s3 sync "${DATA_DIR}" "${DRIFTWATCH_S3_URI}"
+fi
+
 
 # Only remove local data after a successful publish.
 cleanup_data_dir

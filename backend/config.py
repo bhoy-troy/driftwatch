@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     packages_file: str = str(_PROJECT_ROOT / "data" / "packages.txt")
     ignore_file: str = str(_PROJECT_ROOT / "data" / "ignore.txt")
     report_cache_file: str = str(_PROJECT_ROOT / "data" / "report-cache.json")
+    report_cache_url: str = ""
     packages_url: str = "https://tiny.distro.builders/view-all-source-package-name-list--view-eln.txt"
     # Report refresh throttling (Anitya/Koji)
     report_batch_size: int = 10
