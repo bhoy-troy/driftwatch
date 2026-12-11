@@ -73,6 +73,34 @@ DRIFTWATCH_S3_URI=s3://my-bucket/driftwatch/ ./scripts/publish_report.sh
 
 See `ansible/README.md` for installing the refresh cron via the `driftwatch_refresh` role.
 
+## Deploy on Railway
+
+Railway can run the existing multi-stage `Dockerfile`. Free tier is enough for a read-mostly UI if you persist the report cache on a volume (0.5 GB is plenty for `report-cache.json`).
+
+### Dashboard steps
+
+1. **New project** → **Deploy from GitHub** → select this repo (branch `main`).
+2. Railway should detect the `Dockerfile`. Deploy the web service (no separate worker needed for serving).
+3. **Volumes** → add a volume, mount path **`/data`** (size within Free plan limits, e.g. 0.5 GB).
+4. **Variables** → set at least:
+
+| Variable | Value |
+| --- | --- |
+| `DRIFTWATCH_REPORT_CACHE_FILE` | `/data/report-cache.json` |
+| `DRIFTWATCH_REPORT_CACHE_URL` | `https://tiny.distro.builders/driftwatch/report-cache.json` |
+
+`PORT` is set by Railway automatically; the container listens on `$PORT` (falls back to `8000` locally).
+
+5. **Settings → Networking** → **Generate domain**.
+
+On first boot the app seeds `/data/report-cache.json` from `DRIFTWATCH_REPORT_CACHE_URL` if the volume file is missing or empty. Later deploys/restarts reuse the volume file.
+
+### Notes
+
+- **Sleep / cold start:** Free/hobby services may sleep when idle; the first request after sleep can be slow. That is fine for occasional browsing.
+- **Seed URL:** Prefer the `driftwatch/` path above. If you still host the JSON on `tiny.distro.builders`, keep any Content Resolver (CloudFront) exclude/allow rules needed so anonymous HTTPS fetch works.
+- Optional: lower batch settings if you use in-app full refresh on a small instance (`DRIFTWATCH_REPORT_BATCH_SIZE`, `DRIFTWATCH_REPORT_BATCH_CONCURRENCY`, `DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS`).
+
 ## Local development
 
 ### Backend
@@ -169,7 +197,7 @@ All settings use the `DRIFTWATCH_` prefix (see `backend/config.py`).
 | `DRIFTWATCH_REPORT_BATCH_CONCURRENCY` | `2` | Parallelism within a batch |
 | `DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS` | `3` | Pause between batches |
 | `DRIFTWATCH_HOST` | `0.0.0.0` | Bind host |
-| `DRIFTWATCH_PORT` | `8000` | Bind port |
+| `DRIFTWATCH_PORT` | `8000` | Bind port (`PORT` is also honored when `DRIFTWATCH_PORT` is unset — Railway) |
 
 `compose.yaml` also accepts `REFRESH_INTERVAL` for the optional refresh service (default `6h`).
 

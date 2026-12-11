@@ -1,5 +1,8 @@
+import os
 from pathlib import Path
+from typing import Any
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -23,3 +26,16 @@ class Settings(BaseSettings):
     port: int = 8000
 
     model_config = {"env_prefix": "DRIFTWATCH_"}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _port_from_platform(cls, data: Any) -> Any:
+        """Prefer DRIFTWATCH_PORT; else honor bare PORT (Railway / PaaS)."""
+        if not isinstance(data, dict):
+            data = {}
+        if "port" in data or "DRIFTWATCH_PORT" in os.environ:
+            return data
+        platform_port = os.environ.get("PORT")
+        if platform_port:
+            data = {**data, "port": platform_port}
+        return data
