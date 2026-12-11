@@ -142,6 +142,7 @@ async def test_report_route_reseeds_when_empty(tmp_path, monkeypatch):
         report_cache_url="https://example.test/report-cache.json",
         packages_file=str(tmp_path / "packages.txt"),
         ignore_file=str(tmp_path / "ignore.txt"),
+        refresh_interval_hours=0,
     )
     (tmp_path / "packages.txt").write_text("curl\n")
     (tmp_path / "ignore.txt").write_text("")

@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -16,12 +16,19 @@ STATIC_DIR = Path(__file__).parent.parent / "static"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from backend.services.report_refresh import periodic_report_refresh_loop
     from backend.services.report_seed import seed_report_cache_from_url
 
     seed_report_cache_from_url(app.state.settings, only_if_missing=True)
-    yield
-    await app.state.anitya.close()
-    await app.state.koji.close()
+    refresh_task = asyncio.create_task(periodic_report_refresh_loop(app))
+    try:
+        yield
+    finally:
+        refresh_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await refresh_task
+        await app.state.anitya.close()
+        await app.state.koji.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -37,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.refresh_running = False
     app.state.refresh_error = None
     app.state.cache_lock = asyncio.Lock()
+    app.state.refresh_lock = asyncio.Lock()
 
     app.include_router(router)
 

@@ -17,7 +17,7 @@ from backend.api.schemas import (
 )
 from backend.services.koji import KOJI_COLUMNS
 from backend.services.packages import load_package_names, refresh_packages_file
-from backend.services.report import build_package_row, build_report, package_row_found
+from backend.services.report import build_package_row, package_row_found
 from backend.services.report_cache import (
     find_package,
     load_report_cache,
@@ -26,6 +26,7 @@ from backend.services.report_cache import (
     suggest_packages,
     upsert_package,
 )
+from backend.services.report_refresh import run_report_refresh
 from backend.services.report_seed import ensure_report_cache_seeded
 
 logger = logging.getLogger(__name__)
@@ -155,38 +156,6 @@ async def get_report(
     )
 
 
-async def _run_report_refresh(app) -> None:
-    settings = app.state.settings
-    path = Path(settings.report_cache_file)
-    app.state.refresh_running = True
-    app.state.refresh_error = None
-    try:
-        names = load_package_names(Path(settings.packages_file), Path(settings.ignore_file))
-        if not names:
-            app.state.refresh_error = "No packages to report on"
-            return
-        logger.info("Background report refresh starting (%s packages)", len(names))
-        raw = await build_report(
-            names,
-            app.state.anitya,
-            app.state.koji,
-            packages_source=settings.packages_file,
-            batch_size=settings.report_batch_size,
-            concurrency=settings.report_batch_concurrency,
-            pause_seconds=settings.report_batch_pause_seconds,
-            cache_path=path,
-            cache_lock=app.state.cache_lock,
-        )
-        app.state.cache.clear()
-        app.state.cache.set("report_json", raw)
-        logger.info("Background report refresh complete → %s", path)
-    except Exception as exc:
-        logger.exception("Background report refresh failed")
-        app.state.refresh_error = str(exc)
-    finally:
-        app.state.refresh_running = False
-
-
 @router.post("/report/package/{name}", response_model=PackageRow)
 async def refresh_one_package(name: str, request: Request):
     """Live-refresh a single ELN package and upsert it into the JSON cache."""
@@ -238,7 +207,7 @@ async def refresh_report(request: Request, background_tasks: BackgroundTasks):
             message="A report refresh is already in progress",
         )
 
-    background_tasks.add_task(_run_report_refresh, request.app)
+    background_tasks.add_task(run_report_refresh, request.app)
     return RefreshReportResponse(
         status="started",
         path=request.app.state.settings.report_cache_file,

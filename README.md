@@ -75,31 +75,44 @@ See `ansible/README.md` for installing the refresh cron via the `driftwatch_refr
 
 ## Deploy on Railway
 
-Railway can run the existing multi-stage `Dockerfile`. Free tier is enough for a read-mostly UI if you persist the report cache on a volume (0.5 GB is plenty for `report-cache.json`).
+Railway can run the existing multi-stage `Dockerfile`. Persist the report cache on a **mounted volume** (no S3 required). 0.5 GB is plenty for `report-cache.json`.
+
+The web process itself rebuilds the cache on a timer (`DRIFTWATCH_REFRESH_INTERVAL_HOURS`, default **6**) and writes to the volume path. There is no separate worker.
 
 ### Dashboard steps
 
 1. **New project** → **Deploy from GitHub** → select this repo (branch `main`).
-2. Railway should detect the `Dockerfile`. Deploy the web service (no separate worker needed for serving).
+2. Railway should detect the `Dockerfile`. Deploy the web service.
 3. **Volumes** → add a volume, mount path **`/data`** (size within Free plan limits, e.g. 0.5 GB).
 4. **Variables** → set at least:
 
 | Variable | Value |
 | --- | --- |
 | `DRIFTWATCH_REPORT_CACHE_FILE` | `/data/report-cache.json` |
-| `DRIFTWATCH_REPORT_CACHE_URL` | `https://tiny.distro.builders/driftwatch/report-cache.json` |
+
+Recommended (optional) on a small instance:
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `DRIFTWATCH_REFRESH_INTERVAL_HOURS` | `6` | `0` disables in-process rebuilds |
+| `DRIFTWATCH_REPORT_BATCH_SIZE` | `5` | Rate-limit friendliness |
+| `DRIFTWATCH_REPORT_BATCH_CONCURRENCY` | `1` | |
+| `DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS` | `5` | |
 
 `PORT` is set by Railway automatically; the container listens on `$PORT` (falls back to `8000` locally).
 
+`DRIFTWATCH_REPORT_CACHE_URL` is **optional** and unused for a volume-only deploy. If set, it can still seed the local file when the cache is missing/empty (e.g. bootstrap from an HTTPS JSON URL). Prefer leaving it unset and letting the in-process refresh populate the volume.
+
 5. **Settings → Networking** → **Generate domain**.
 
-On first boot the app seeds `/data/report-cache.json` from `DRIFTWATCH_REPORT_CACHE_URL` if the volume file is missing or empty. Later deploys/restarts reuse the volume file.
+On first boot with an empty volume, the app starts a full rebuild into `/data/report-cache.json`. Later deploys/restarts reuse the volume file and only rebuild on the interval (or via `POST /api/report/refresh`).
 
-### Notes
+### Honest caveats (volume-only / free tier)
 
-- **Sleep / cold start:** Free/hobby services may sleep when idle; the first request after sleep can be slow. That is fine for occasional browsing.
-- **Seed URL:** Prefer the `driftwatch/` path above. If you still host the JSON on `tiny.distro.builders`, keep any Content Resolver (CloudFront) exclude/allow rules needed so anonymous HTTPS fetch works.
-- Optional: lower batch settings if you use in-app full refresh on a small instance (`DRIFTWATCH_REPORT_BATCH_SIZE`, `DRIFTWATCH_REPORT_BATCH_CONCURRENCY`, `DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS`).
+- A full rebuild covers ~2k ELN packages (Anitya + Koji) and can take a **long** time — often longer than a Railway free-tier boot/health window on a cold empty volume.
+- While the first rebuild runs, the UI may show an empty or partial cache (partial JSON is written after each batch).
+- Interval refresh is similarly heavy; a sleeping free-tier service will not keep the cache “fresh” while asleep.
+- Still workable for occasional browsing once a complete `report-cache.json` exists on the volume.
 
 ## Local development
 
@@ -147,7 +160,10 @@ GitHub Actions (`.github/workflows/ci.yml`) runs ruff, pytest, and the frontend 
 
 ## Refresh data
 
-The UI reads **`data/report-cache.json`**. Populate or rebuild it with:
+The UI reads **`data/report-cache.json`** (or `DRIFTWATCH_REPORT_CACHE_FILE`). Ways to populate it:
+
+1. **In-process (Railway / single container):** with `DRIFTWATCH_REFRESH_INTERVAL_HOURS` > 0 (default 6), the FastAPI lifespan rebuilds on startup if the cache is empty/missing, then on that interval. Uses the same batched `build_report` path as the CLI.
+2. **CLI / cron:**
 
 ```bash
 # 1) Update ELN source package names from Content Resolver
@@ -158,7 +174,7 @@ python scripts/refresh_report.py
 python scripts/refresh_report.py --batch-size 5 --concurrency 1 --pause 5
 ```
 
-Via API (background rebuild; poll status):
+3. **API** (background rebuild; poll status; single-flight with the interval loop):
 
 ```bash
 curl -X POST http://localhost:8000/api/report/refresh
@@ -190,8 +206,9 @@ All settings use the `DRIFTWATCH_` prefix (see `backend/config.py`).
 | `DRIFTWATCH_KOJI_URL` | `https://koji.fedoraproject.org/kojihub` | Koji XML-RPC URL |
 | `DRIFTWATCH_PACKAGES_FILE` | `data/packages.txt` | Package list |
 | `DRIFTWATCH_IGNORE_FILE` | `data/ignore.txt` | Packages to skip |
-| `DRIFTWATCH_REPORT_CACHE_FILE` | `data/report-cache.json` | Persisted report JSON |
-| `DRIFTWATCH_REPORT_CACHE_URL` | _(empty)_ | Optional HTTPS/S3/file URL used to seed `REPORT_CACHE_FILE` at startup (if the local file is missing) and again when serving if the cache is still empty (e.g. startup 404 that later succeeds). Retries while empty use a single-flight lock and a short backoff after failures. |
+| `DRIFTWATCH_REPORT_CACHE_FILE` | `data/report-cache.json` | Persisted report JSON (on Railway: `/data/report-cache.json` on a volume) |
+| `DRIFTWATCH_REPORT_CACHE_URL` | _(empty)_ | Optional HTTPS/S3/file URL to seed `REPORT_CACHE_FILE` when missing/empty. Not required for volume-only Railway deploys. |
+| `DRIFTWATCH_REFRESH_INTERVAL_HOURS` | `6` | In-process periodic rebuild of `REPORT_CACHE_FILE`. On startup, also rebuilds if the cache is empty/missing. `0` disables. |
 | `DRIFTWATCH_PACKAGES_URL` | Content Resolver ELN list URL | Package list source |
 | `DRIFTWATCH_REPORT_BATCH_SIZE` | `10` | Packages per refresh batch |
 | `DRIFTWATCH_REPORT_BATCH_CONCURRENCY` | `2` | Parallelism within a batch |
@@ -199,7 +216,7 @@ All settings use the `DRIFTWATCH_` prefix (see `backend/config.py`).
 | `DRIFTWATCH_HOST` | `0.0.0.0` | Bind host |
 | `DRIFTWATCH_PORT` | `8000` | Bind port (`PORT` is also honored when `DRIFTWATCH_PORT` is unset — Railway) |
 
-`compose.yaml` also accepts `REFRESH_INTERVAL` for the optional refresh service (default `6h`).
+`compose.yaml` also accepts `REFRESH_INTERVAL` for the optional one-shot refresh service (default `6h`).
 
 ## Data layout
 

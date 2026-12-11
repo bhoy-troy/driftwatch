@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     report_batch_size: int = 10
     report_batch_concurrency: int = 2
     report_batch_pause_seconds: float = 3.0
+    # In-process periodic rebuild of report_cache_file (0 = disabled)
+    refresh_interval_hours: float = 6.0
     host: str = "0.0.0.0"
     port: int = 8000
 

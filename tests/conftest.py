@@ -12,6 +12,7 @@ def settings(tmp_path):
         report_cache_file=str(tmp_path / "report-cache.json"),
         packages_file=str(tmp_path / "packages.txt"),
         ignore_file=str(tmp_path / "ignore.txt"),
+        refresh_interval_hours=0,
     )
 
 
