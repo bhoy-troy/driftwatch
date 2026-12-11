@@ -163,6 +163,7 @@ All settings use the `DRIFTWATCH_` prefix (see `backend/config.py`).
 | `DRIFTWATCH_PACKAGES_FILE` | `data/packages.txt` | Package list |
 | `DRIFTWATCH_IGNORE_FILE` | `data/ignore.txt` | Packages to skip |
 | `DRIFTWATCH_REPORT_CACHE_FILE` | `data/report-cache.json` | Persisted report JSON |
+| `DRIFTWATCH_REPORT_CACHE_URL` | _(empty)_ | Optional HTTPS/S3/file URL used to seed `REPORT_CACHE_FILE` at startup (if the local file is missing) and again when serving if the cache is still empty (e.g. startup 404 that later succeeds). Retries while empty use a single-flight lock and a short backoff after failures. |
 | `DRIFTWATCH_PACKAGES_URL` | Content Resolver ELN list URL | Package list source |
 | `DRIFTWATCH_REPORT_BATCH_SIZE` | `10` | Packages per refresh batch |
 | `DRIFTWATCH_REPORT_BATCH_CONCURRENCY` | `2` | Parallelism within a batch |

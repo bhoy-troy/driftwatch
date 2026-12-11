@@ -1,5 +1,4 @@
 import asyncio
-import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,30 +11,14 @@ from backend.services.anitya import AnityaClient
 from backend.services.cache import TTLCache
 from backend.services.koji import KojiClient
 
-logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent.parent / "static"
-
-
-def _seed_cache_from_url(settings: Settings) -> None:
-    """Download report-cache.json from a remote URL if no local copy exists."""
-    path = Path(settings.report_cache_file)
-    if path.is_file() or not settings.report_cache_url:
-        return
-    try:
-        from backend.services.uri_fetch import fetch_bytes
-
-        logger.info("Seeding report cache from %s", settings.report_cache_url)
-        raw = fetch_bytes(settings.report_cache_url)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
-        logger.info("Seeded report cache → %s", path)
-    except Exception as exc:
-        logger.warning("Failed to seed report cache: %s", exc)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    _seed_cache_from_url(app.state.settings)
+    from backend.services.report_seed import seed_report_cache_from_url
+
+    seed_report_cache_from_url(app.state.settings, only_if_missing=True)
     yield
     await app.state.anitya.close()
     await app.state.koji.close()

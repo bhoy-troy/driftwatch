@@ -26,6 +26,7 @@ from backend.services.report_cache import (
     suggest_packages,
     upsert_package,
 )
+from backend.services.report_seed import ensure_report_cache_seeded
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +41,16 @@ def _eln_package_names(settings) -> set[str]:
 
 
 def _prune_non_eln_packages(data: dict, allowed: set[str]) -> tuple[dict, int]:
-    """Drop cache rows that are not on the ELN package list."""
+    """Drop cache rows that are not on the ELN package list.
+
+    If the allow-list is empty (e.g. packages.txt missing from the image),
+    skip pruning so a seeded HTTPS cache is not wiped to zero rows.
+    """
     from backend.services.report_cache import _summarize
 
     packages = data.get("packages") or []
+    if not allowed:
+        return {**data, "summary": _summarize(packages)}, 0
     kept = [p for p in packages if p.get("name") in allowed]
     removed = len(packages) - len(kept)
     if removed:
@@ -51,6 +58,15 @@ def _prune_non_eln_packages(data: dict, allowed: set[str]) -> tuple[dict, int]:
     else:
         data = {**data, "summary": _summarize(packages)}
     return data, removed
+
+
+def _finalize_cache_data(data: dict, cache_path: Path, allowed: set[str], mem) -> dict:
+    data, removed = _prune_non_eln_packages(data, allowed)
+    if removed:
+        save_report_cache(cache_path, data)
+    if data.get("packages"):
+        mem.set("report_json", data)
+    return data
 
 
 def _load_cache_data(request: Request):
@@ -61,26 +77,16 @@ def _load_cache_data(request: Request):
 
     if request.app.state.refresh_running:
         data = load_report_cache(cache_path)
-        data, removed = _prune_non_eln_packages(data, allowed)
-        if removed:
-            save_report_cache(cache_path, data)
-        if data.get("packages"):
-            mem.set("report_json", data)
-        return data, cache_path
+        data = ensure_report_cache_seeded(settings, data)
+        return _finalize_cache_data(data, cache_path, allowed, mem), cache_path
 
     data = mem.get("report_json")
     if data is None:
         data = load_report_cache(cache_path)
-        data, removed = _prune_non_eln_packages(data, allowed)
-        if removed:
-            save_report_cache(cache_path, data)
-        if data.get("packages"):
-            mem.set("report_json", data)
+        data = ensure_report_cache_seeded(settings, data)
+        data = _finalize_cache_data(data, cache_path, allowed, mem)
     else:
-        data, removed = _prune_non_eln_packages(data, allowed)
-        if removed:
-            save_report_cache(cache_path, data)
-            mem.set("report_json", data)
+        data = _finalize_cache_data(data, cache_path, allowed, mem)
     return data, cache_path
 
 
