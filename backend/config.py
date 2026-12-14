@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     report_batch_pause_seconds: float = 3.0
     # In-process periodic rebuild of report_cache_file (0 = disabled)
     refresh_interval_hours: float = 6.0
-    mongo_uri: str = "mongodb+srv://driftwatch.84dkcwc.mongodb.net/?compressors=zlib"
+    mongo_uri: str = ""
     host: str = "0.0.0.0"
     port: int = 8000
 

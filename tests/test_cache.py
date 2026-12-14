@@ -42,3 +42,8 @@ class TestTTLCache:
         cache.clear()
         assert cache.get("a") is None
         assert cache.get("b") is None
+
+    def test_dict_value(self):
+        cache = _make_cache()
+        cache.set("key", {"packages": [1, 2, 3]})
+        assert cache.get("key") == {"packages": [1, 2, 3]}

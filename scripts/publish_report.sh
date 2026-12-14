@@ -89,7 +89,6 @@ from backend.services.cache import TTLCache
 data = json.loads(open('/app/data/$(basename "$json_file")').read())
 s = Settings()
 c = TTLCache(uri=s.mongo_uri, ttl_seconds=s.cache_ttl_minutes * 60)
-c.clear()
 c.set('report_json', data)
 c.close()
 print(f'Published {len(data.get(\"packages\", []))} packages to MongoDB')
