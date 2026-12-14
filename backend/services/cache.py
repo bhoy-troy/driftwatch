@@ -42,7 +42,8 @@ class TTLCache:
         )
 
     def clear(self) -> None:
-        self._col.delete_many({})
+        # self._col.delete_many({})
+        self._col.drop()
 
     def close(self) -> None:
         if self._client is not None:
