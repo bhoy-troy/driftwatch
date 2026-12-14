@@ -16,7 +16,7 @@ from backend.api.schemas import (
     SuggestResponse,
 )
 from backend.services.koji import KOJI_COLUMNS
-from backend.services.packages import load_package_names, refresh_packages_file
+from backend.services.packages import fetch_eln_overrides, load_package_names, refresh_packages_file
 from backend.services.report import build_package_row, package_row_found
 from backend.services.report_cache import (
     find_package,
@@ -97,7 +97,7 @@ async def get_report(
     offset: int = Query(0, ge=0),
     limit: int = Query(PAGE_SIZE, ge=1, le=100),
     q: str | None = Query(None, description="Substring match on package name"),
-    mapped: bool | None = Query(None, description="Filter by Anitya Fedora mapping (false = no Fedora mapping)"),
+    mapped: bool | None = Query(None, description="Filter by release-monitoring Fedora mapping (false = no Fedora mapping)"),
     status: str | None = Query(
         None,
         pattern="^(current|behind|unmapped)$",
@@ -123,7 +123,10 @@ async def get_report(
             data, _ = _prune_non_eln_packages(data, allowed)
             if find_package(data, needle) is None:
                 logger.info("Live-fetching ELN package missing from cache: %s", needle)
-                row = await build_package_row(needle, request.app.state.anitya, request.app.state.koji)
+                eln_overrides = await fetch_eln_overrides(settings.eln_overrides_url)
+                row = await build_package_row(
+                    needle, request.app.state.anitya, request.app.state.koji, eln_overrides=eln_overrides
+                )
                 if package_row_found(row):
                     data = upsert_package(data, row)
                     save_report_cache(cache_path, data)
@@ -173,14 +176,17 @@ async def refresh_one_package(name: str, request: Request):
     cache_path = Path(settings.report_cache_file)
 
     try:
-        row = await build_package_row(name, request.app.state.anitya, request.app.state.koji)
+        eln_overrides = await fetch_eln_overrides(settings.eln_overrides_url)
+        row = await build_package_row(
+            name, request.app.state.anitya, request.app.state.koji, eln_overrides=eln_overrides
+        )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     if not package_row_found(row):
         raise HTTPException(
             status_code=404,
-            detail=(f"Package '{name}' was not found in Anitya or Koji (no mapping and no distro versions)."),
+            detail=(f"Package '{name}' was not found in release-monitoring or Koji (no mapping and no distro versions)."),
         )
 
     async with request.app.state.cache_lock:

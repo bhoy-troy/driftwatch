@@ -41,12 +41,19 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, int]:
     return summary
 
 
-async def build_package_row(name: str, anitya, koji) -> dict[str, Any]:
-    """Live-fetch one package (Anitya + Koji) into a report row.
+async def build_package_row(
+    name: str, anitya, koji, *, eln_overrides: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Live-fetch one package (release-monitoring + Koji) into a report row.
 
-    Upstream version and Anitya project links come only from the Fedora
-    package mapping. Never fall back to same-name or other-distro Anitya
-    projects (those attach unrelated upstreams, e.g. rust curl / PyPI crontabs).
+    Upstream version and release-monitoring project links come only from the
+    Fedora package mapping. Never fall back to same-name or other-distro
+    release-monitoring projects (those attach unrelated upstreams, e.g. rust
+    curl / PyPI crontabs).
+
+    When *name* appears in *eln_overrides*, the Fedora name (``upstream_name``)
+    is used for release-monitoring and non-ELN Koji tags, while the original
+    ELN name is used for the ELN Koji tag.
     """
     checked_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     fedora_mapped = False
@@ -55,8 +62,13 @@ async def build_package_row(name: str, anitya, koji) -> dict[str, Any]:
     anitya_project: str | None = None
     anitya_project_id: int | None = None
 
+    # Renamed packages: Fedora name for release-monitoring + non-ELN Koji, ELN name for ELN Koji.
+    fedora_name = (eln_overrides or {}).get(name)
+    lookup_name = fedora_name or name
+    eln_name = name if fedora_name else None
+
     try:
-        mapping = await anitya.get_package_mapping(name, "Fedora")
+        mapping = await anitya.get_package_mapping(lookup_name, "Fedora")
         if mapping is not None:
             fedora_mapped = True
             upstream = mapping.get("stable_version") or mapping.get("version")
@@ -74,12 +86,12 @@ async def build_package_row(name: str, anitya, koji) -> dict[str, Any]:
                     if not anitya_project:
                         anitya_project = project.get("name")
     except Exception:
-        logger.exception("Anitya failed for %s", name)
+        logger.exception("release-monitoring failed for %s", lookup_name)
 
     try:
-        versions = await koji.get_versions_for_package(name)
+        versions = await koji.get_versions_for_package(lookup_name, eln_name=eln_name)
     except Exception:
-        logger.exception("Koji failed for %s", name)
+        logger.exception("Koji failed for %s", lookup_name)
         versions = {col["key"]: None for col in KOJI_COLUMNS}
 
     return {
@@ -103,8 +115,10 @@ def package_row_found(row: dict[str, Any]) -> bool:
     return any(v is not None and v != "" for v in versions.values())
 
 
-async def _build_one(name: str, anitya, koji) -> dict[str, Any]:
-    return await build_package_row(name, anitya, koji)
+async def _build_one(
+    name: str, anitya, koji, *, eln_overrides: dict[str, str] | None = None
+) -> dict[str, Any]:
+    return await build_package_row(name, anitya, koji, eln_overrides=eln_overrides)
 
 
 def _assemble(
@@ -168,8 +182,9 @@ async def build_report(
     pause_seconds: float = 2.0,
     cache_path: Path | None = None,
     cache_lock: asyncio.Lock | None = None,
+    eln_overrides: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Build report in batches to limit load on Anitya/Koji.
+    """Build report in batches to limit load on release-monitoring/Koji.
 
     After each batch, optionally writes `cache_path` so progress survives
     failures and the UI can show partial data. Merges with any packages
@@ -198,7 +213,7 @@ async def build_report(
 
         async def guarded(name: str, _sem: asyncio.Semaphore = sem) -> dict[str, Any]:
             async with _sem:
-                return await _build_one(name, anitya, koji)
+                return await _build_one(name, anitya, koji, eln_overrides=eln_overrides)
 
         rows = await asyncio.gather(*(guarded(n) for n in batch))
         for row in rows:

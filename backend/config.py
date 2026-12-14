@@ -18,12 +18,13 @@ class Settings(BaseSettings):
     report_cache_file: str = str(_PROJECT_ROOT / "data" / "report-cache.json")
     report_cache_url: str = ""
     packages_url: str = "https://tiny.distro.builders/view-all-source-package-name-list--view-eln.txt"
-    # Report refresh throttling (Anitya/Koji)
+    # Report refresh throttling (release-monitoring/Koji)
     report_batch_size: int = 10
     report_batch_concurrency: int = 2
     report_batch_pause_seconds: float = 3.0
     # In-process periodic rebuild of report_cache_file (0 = disabled)
     refresh_interval_hours: float = 6.0
+    eln_overrides_url: str = "https://raw.githubusercontent.com/fedora-eln/elnbuildsync-config/production/elnbuildsync_dynamic.yaml"
     mongo_uri: str = ""
     host: str = "0.0.0.0"
     port: int = 8000

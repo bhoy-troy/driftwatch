@@ -140,11 +140,15 @@ class KojiClient:
         async with self._async_lock:
             return await asyncio.to_thread(self._get_version_sync, tag, package)
 
-    async def get_versions_for_package(self, package: str) -> dict[str, str | None]:
+    async def get_versions_for_package(
+        self, package: str, *, eln_name: str | None = None
+    ) -> dict[str, str | None]:
         logger.info("Getting versions for %s", package)
         out: dict[str, str | None] = {}
         for i, col in enumerate(KOJI_COLUMNS):
-            out[col["key"]] = await self.get_version(col["tag"], package)
+            # Use the ELN-specific name for the eln tag when the package is renamed.
+            name = eln_name if (eln_name and col["key"] == "eln") else package
+            out[col["key"]] = await self.get_version(col["tag"], name)
             if self._tag_pause and i < len(KOJI_COLUMNS) - 1:
                 await asyncio.sleep(self._tag_pause)
         return out

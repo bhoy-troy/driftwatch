@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild data/report-cache.json from data/packages.txt (Anitya + Koji).
+"""Rebuild data/report-cache.json from data/packages.txt (release-monitoring + Koji).
 
 Runs in batches with pauses to avoid overloading upstream APIs.
 Partial JSON is written after every batch.
@@ -31,7 +31,7 @@ from backend.config import Settings  # noqa: E402
 from backend.services.anitya import AnityaClient  # noqa: E402
 from backend.services.cache import TTLCache  # noqa: E402
 from backend.services.koji import KojiClient  # noqa: E402
-from backend.services.packages import load_package_names  # noqa: E402
+from backend.services.packages import fetch_eln_overrides, load_package_names  # noqa: E402
 from backend.services.report import build_report  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -57,6 +57,7 @@ async def main() -> int:
     anitya = AnityaClient(base_url=settings.anitya_base_url)
     koji = KojiClient(url=settings.koji_url)
     path = Path(settings.report_cache_file)
+    eln_overrides = await fetch_eln_overrides(settings.eln_overrides_url)
     try:
         raw = await build_report(
             names,
@@ -67,6 +68,7 @@ async def main() -> int:
             concurrency=args.concurrency,
             pause_seconds=args.pause,
             cache_path=path,
+            eln_overrides=eln_overrides,
         )
     finally:
         await anitya.close()

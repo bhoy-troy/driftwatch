@@ -7,7 +7,7 @@ from backend.services.report import build_package_row, compute_status, package_r
 
 
 class FakeKoji:
-    async def get_versions_for_package(self, name: str):
+    async def get_versions_for_package(self, name: str, **kwargs):
         return {
             "rawhide": "4.1.8",
             "f45": "4.1.8",
@@ -72,10 +72,10 @@ class TestSummarize:
 
 @respx.mock
 async def test_build_package_row_no_fedora_mapping_ignores_same_name_project(anitya):
-    """No Fedora mapping ⇒ do not attach a same-named Anitya project (crontabs)."""
+    """No Fedora mapping ⇒ do not attach a same-named release-monitoring project (crontabs)."""
 
     class CrontabsKoji:
-        async def get_versions_for_package(self, name: str):
+        async def get_versions_for_package(self, name: str, **kwargs):
             return {
                 "rawhide": "1.11^20190603git9e74d6c",
                 "f45": "1.11^20190603git9e74d6c",
@@ -135,7 +135,7 @@ async def test_build_package_row_no_fedora_mapping_ignores_same_name_project(ani
 
 @respx.mock
 async def test_build_package_row_no_fedora_mapping_ignores_other_distro(anitya):
-    """No Fedora mapping ⇒ do not fill upstream from another distro's Anitya package."""
+    """No Fedora mapping ⇒ do not fill upstream from another distro's release-monitoring package."""
     respx.get(
         "https://release-monitoring.org/api/v2/packages/",
         params={"name": "accel-config", "distribution": "Fedora"},

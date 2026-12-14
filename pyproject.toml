@@ -13,6 +13,7 @@ dependencies = [
     "uvicorn[standard]>=0.34",
     "pydantic-settings>=2.7",
     "pymongo[srv,zlib]>=4.7",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

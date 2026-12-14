@@ -19,13 +19,13 @@ class AnityaClient:
                 resp = await self._client.get(path, params=params)
                 if resp.status_code in {429, 500, 502, 503, 504}:
                     last_exc = httpx.HTTPStatusError(
-                        f"Anitya HTTP {resp.status_code}",
+                        f"release-monitoring HTTP {resp.status_code}",
                         request=resp.request,
                         response=resp,
                     )
                     wait = 2**attempt
                     logger.warning(
-                        "Anitya %s for %s — retry in %ss",
+                        "release-monitoring %s for %s — retry in %ss",
                         resp.status_code,
                         params,
                         wait,
@@ -38,7 +38,7 @@ class AnityaClient:
                 last_exc = exc
                 wait = 2**attempt
                 logger.warning(
-                    "Anitya transport error %s — retry in %ss: %s",
+                    "release-monitoring transport error %s — retry in %ss: %s",
                     params,
                     wait,
                     exc,
@@ -60,9 +60,9 @@ class AnityaClient:
     async def get_project_by_name(
         self, name: str, *, ecosystem: str | None = None
     ) -> dict | None:
-        """Look up an Anitya project by name (and ecosystem when known).
+        """Look up a release-monitoring project by name (and ecosystem when known).
 
-        Multiple Anitya projects can share a name (e.g. curl C library vs crates.io).
+        Multiple release-monitoring projects can share a name (e.g. curl C library vs crates.io).
         Prefer passing ``ecosystem`` from the Fedora package mapping so we never
         attach an unrelated same-name project.
         """

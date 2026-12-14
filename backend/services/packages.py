@@ -2,8 +2,11 @@ import logging
 from pathlib import Path
 
 import httpx
+import yaml
 
 logger = logging.getLogger(__name__)
+
+_eln_overrides_cache = None
 
 DEFAULT_PACKAGES_URL = "https://tiny.distro.builders/view-all-source-package-name-list--view-eln.txt"
 
@@ -41,6 +44,36 @@ def write_packages_file(path: Path, names: list[str], source_url: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     header = f"# ELN source packages from content-resolver\n# Source: {source_url}\n# Count: {len(names)}\n"
     path.write_text(header + "\n".join(names) + "\n")
+
+
+async def fetch_eln_overrides(url: str) -> dict[str, str]:
+    """Fetch ELN→Fedora package rename map from elnbuildsync-config YAML.
+
+    Returns ``{eln_name: fedora_name}`` for packages that differ between ELN
+    and Fedora (e.g. ``{"ipa": "freeipa"}``).  Result is cached in-process.
+    """
+    global _eln_overrides_cache
+    if _eln_overrides_cache is not None:
+        return _eln_overrides_cache
+    if not url:
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+        data = yaml.safe_load(resp.text)
+        overrides = (data.get("components") or {}).get("overrides") or {}
+        result = {
+            eln_name: entry["upstream_name"]
+            for eln_name, entry in overrides.items()
+            if isinstance(entry, dict) and "upstream_name" in entry
+        }
+        _eln_overrides_cache = result
+        logger.info("Loaded %d ELN overrides: %s", len(result), result)
+        return result
+    except Exception:
+        logger.warning("Failed to fetch ELN overrides from %s", url, exc_info=True)
+        return {}
 
 
 async def fetch_package_names(url: str) -> list[str]:

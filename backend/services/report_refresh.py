@@ -6,7 +6,7 @@ import asyncio
 import logging
 from pathlib import Path
 
-from backend.services.packages import load_package_names
+from backend.services.packages import fetch_eln_overrides, load_package_names
 from backend.services.report import build_report
 from backend.services.report_cache import load_report_cache
 from backend.services.report_seed import report_cache_is_empty
@@ -39,6 +39,7 @@ async def run_report_refresh(app) -> bool:
         if not names:
             app.state.refresh_error = "No packages to report on"
             return True
+        eln_overrides = await fetch_eln_overrides(settings.eln_overrides_url)
         logger.info("Background report refresh starting (%s packages)", len(names))
         raw = await build_report(
             names,
@@ -50,6 +51,7 @@ async def run_report_refresh(app) -> bool:
             pause_seconds=settings.report_batch_pause_seconds,
             cache_path=path,
             cache_lock=app.state.cache_lock,
+            eln_overrides=eln_overrides,
         )
         app.state.cache.clear()
         app.state.cache.set("report_json", raw)
