@@ -15,7 +15,8 @@
 #                                   does not delete it.
 #
 # Usage (from repo root or anywhere):
-#   ./scripts/publish_report.sh
+#   ./scripts/publish_report.sh                        # full refresh + publish
+#   ./scripts/publish_report.sh --sync-only            # push existing cache to MongoDB
 #   DRIFTWATCH_S3_URI=s3://bucket/driftwatch/ ./scripts/publish_report.sh
 set -euo pipefail
 
@@ -67,6 +68,40 @@ publish_local() {
   cp "$CACHE_FILE" "$dest"
   echo "published ${CACHE_FILE} → ${dest}"
 }
+
+publish_mongo() {
+  local json_file="$1"
+  if [[ ! -f "$json_file" ]]; then
+    echo "error: ${json_file} not found" >&2
+    exit 1
+  fi
+  echo "Building image..."
+  podman build -q -t "$IMAGE" "$ROOT"
+  podman run --rm \
+    -v "$(dirname "$json_file"):/app/data:Z" \
+    ${DRIFTWATCH_MONGO_URI:+--env "DRIFTWATCH_MONGO_URI=${DRIFTWATCH_MONGO_URI}"} \
+    "$IMAGE" \
+    python -c "
+import json, sys
+sys.path.insert(0, '.')
+from backend.config import Settings
+from backend.services.cache import TTLCache
+data = json.loads(open('/app/data/$(basename "$json_file")').read())
+s = Settings()
+c = TTLCache(uri=s.mongo_uri, ttl_seconds=s.cache_ttl_minutes * 60)
+c.clear()
+c.set('report_json', data)
+c.close()
+print(f'Published {len(data.get(\"packages\", []))} packages to MongoDB')
+"
+}
+
+# --sync-only: push existing cache file to MongoDB without refreshing
+if [[ "${1:-}" == "--sync-only" ]]; then
+  CACHE_SRC="${2:-${DATA_DIR}/report-cache.json}"
+  publish_mongo "$CACHE_SRC"
+  exit 0
+fi
 
 prepare_data_dir
 
