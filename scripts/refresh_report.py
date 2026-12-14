@@ -75,7 +75,6 @@ async def main() -> int:
 
     cache = TTLCache(uri=settings.mongo_uri, ttl_seconds=settings.cache_ttl_minutes * 60)
     try:
-        cache.clear()
         cache.set("report_json", raw)
         logger.info("Saved report to MongoDB")
     finally:

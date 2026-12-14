@@ -76,18 +76,13 @@ def _load_cache_data(request: Request):
     mem = request.app.state.cache
     allowed = _eln_package_names(settings)
 
-    if request.app.state.refresh_running:
-        data = load_report_cache(cache_path)
-        data = ensure_report_cache_seeded(settings, data)
-        return _finalize_cache_data(data, cache_path, allowed, mem), cache_path
-
+    # Always serve from MongoDB (last complete report). Fall back to JSON
+    # file / URL seed only when MongoDB has nothing yet.
     data = mem.get("report_json")
     if data is None:
         data = load_report_cache(cache_path)
         data = ensure_report_cache_seeded(settings, data)
-        data = _finalize_cache_data(data, cache_path, allowed, mem)
-    else:
-        data = _finalize_cache_data(data, cache_path, allowed, mem)
+    data = _finalize_cache_data(data, cache_path, allowed, mem)
     return data, cache_path
 
 

@@ -53,7 +53,6 @@ async def run_report_refresh(app) -> bool:
             cache_lock=app.state.cache_lock,
             eln_overrides=eln_overrides,
         )
-        app.state.cache.clear()
         app.state.cache.set("report_json", raw)
         logger.info("Background report refresh complete → %s", path)
         return True
