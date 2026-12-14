@@ -1,42 +1,42 @@
+import mongomock
+
 from backend.services.cache import TTLCache
+
+
+def _make_cache(ttl_seconds=60):
+    client = mongomock.MongoClient()
+    col = client["test"]["cache"]
+    return TTLCache(ttl_seconds=ttl_seconds, collection=col)
 
 
 class TestTTLCache:
     def test_set_and_get(self):
-        cache = TTLCache(ttl_seconds=60)
+        cache = _make_cache()
         cache.set("key", "value")
         assert cache.get("key") == "value"
 
     def test_get_missing_key_returns_none(self):
-        cache = TTLCache(ttl_seconds=60)
+        cache = _make_cache()
         assert cache.get("missing") is None
 
     def test_expired_entry_returns_none(self):
-        t = 1000.0
-        cache = TTLCache(ttl_seconds=60, time_func=lambda: t)
+        cache = _make_cache(ttl_seconds=0)
         cache.set("key", "value")
-
-        t = 1061.0
-        cache._time = lambda: t
         assert cache.get("key") is None
 
     def test_entry_valid_before_ttl(self):
-        t = 1000.0
-        cache = TTLCache(ttl_seconds=60, time_func=lambda: t)
+        cache = _make_cache(ttl_seconds=600)
         cache.set("key", "value")
-
-        t = 1059.0
-        cache._time = lambda: t
         assert cache.get("key") == "value"
 
     def test_set_overwrites_existing(self):
-        cache = TTLCache(ttl_seconds=60)
+        cache = _make_cache()
         cache.set("key", "old")
         cache.set("key", "new")
         assert cache.get("key") == "new"
 
     def test_clear_removes_all(self):
-        cache = TTLCache(ttl_seconds=60)
+        cache = _make_cache()
         cache.set("a", 1)
         cache.set("b", 2)
         cache.clear()

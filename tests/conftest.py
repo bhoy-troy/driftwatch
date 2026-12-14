@@ -1,8 +1,10 @@
+import mongomock
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from backend.config import Settings
 from backend.main import create_app
+from backend.services.cache import TTLCache
 
 
 @pytest.fixture
@@ -17,8 +19,16 @@ def settings(tmp_path):
 
 
 @pytest.fixture
-def app(settings):
-    return create_app(settings=settings)
+def cache():
+    client = mongomock.MongoClient()
+    return TTLCache(ttl_seconds=1200, collection=client["test"]["cache"])
+
+
+@pytest.fixture
+def app(settings, cache):
+    a = create_app(settings=settings)
+    a.state.cache = cache
+    return a
 
 
 @pytest.fixture

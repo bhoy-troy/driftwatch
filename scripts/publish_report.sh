@@ -75,7 +75,9 @@ export DRIFTWATCH_DATA_DIR="$DATA_DIR"
 echo "Building image..."
 podman build -q -t "$IMAGE" "$ROOT"
 
-podman run --rm -v "${DATA_DIR}:/app/data:Z" "$IMAGE" \
+podman run --rm -v "${DATA_DIR}:/app/data:Z" \
+  ${DRIFTWATCH_MONGO_URI:+--env DRIFTWATCH_MONGO_URI} \
+  "$IMAGE" \
   sh -c 'python scripts/refresh_packages.py && python scripts/refresh_report.py'
 
 if [[ ! -f "$CACHE_FILE" ]]; then

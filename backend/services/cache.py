@@ -1,28 +1,49 @@
 import logging
-import time
+from datetime import UTC, datetime
 from typing import Any
+
+from pymongo import MongoClient
 
 logger = logging.getLogger(__name__)
 
 
 class TTLCache:
-    def __init__(self, ttl_seconds: int = 1200, time_func=None):
-        self._store: dict[str, tuple[float, Any]] = {}
+    """MongoDB-backed cache with TTL expiry."""
+
+    def __init__(self, *, ttl_seconds: int = 1200, uri: str = "", collection=None, db_name: str = "driftwatch"):
+        if collection is not None:
+            self._col = collection
+            self._client = None
+        else:
+            self._client = MongoClient(uri)
+            self._col = self._client[db_name]["cache"]
         self._ttl = ttl_seconds
-        self._time = time_func or time.time
 
     def get(self, key: str) -> Any | None:
         logger.info("Getting %s", key)
-        if key in self._store:
-            ts, value = self._store[key]
-            if self._time() - ts < self._ttl:
-                return value
-            del self._store[key]
-        return None
+        doc = self._col.find_one({"_id": key})
+        if doc is None:
+            return None
+        updated = doc["updated_at"]
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=UTC)
+        age = (datetime.now(UTC) - updated).total_seconds()
+        if age >= self._ttl:
+            self._col.delete_one({"_id": key})
+            return None
+        return doc["value"]
 
     def set(self, key: str, value: Any) -> None:
-        logger.info("Setting %s and value", key)
-        self._store[key] = (self._time(), value)
+        logger.info("Setting %s", key)
+        self._col.replace_one(
+            {"_id": key},
+            {"_id": key, "value": value, "updated_at": datetime.now(UTC)},
+            upsert=True,
+        )
 
     def clear(self) -> None:
-        self._store.clear()
+        self._col.delete_many({})
+
+    def close(self) -> None:
+        if self._client is not None:
+            self._client.close()

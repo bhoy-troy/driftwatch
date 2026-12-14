@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI):
             await refresh_task
         await app.state.anitya.close()
         await app.state.koji.close()
+        app.state.cache.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -37,7 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title=settings.title, lifespan=lifespan)
 
-    app.state.cache = TTLCache(ttl_seconds=settings.cache_ttl_minutes * 60)
+    app.state.cache = TTLCache(uri=settings.mongo_uri, ttl_seconds=settings.cache_ttl_minutes * 60)
     app.state.anitya = AnityaClient(base_url=settings.anitya_base_url)
     app.state.koji = KojiClient(url=settings.koji_url)
     app.state.settings = settings

@@ -1,11 +1,22 @@
 services:
+  mongo:
+    image: mongo:7
+    container_name: driftwatch-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
   driftwatch:
     container_name: driftwatch
     hostname: driftwatch
     build: .
     ports:
       - "${DRIFTWATCH_PORT:-8000}:8000"
+    depends_on:
+      - mongo
     environment:
+      - DRIFTWATCH_MONGO_URI=${DRIFTWATCH_MONGO_URI:-mongodb://mongo:27017}
       - DRIFTWATCH_CACHE_TTL_MINUTES=${DRIFTWATCH_CACHE_TTL_MINUTES:-20}
       - DRIFTWATCH_ANITYA_BASE_URL=${DRIFTWATCH_ANITYA_BASE_URL:-https://release-monitoring.org}
       - DRIFTWATCH_REPORT_BATCH_SIZE=${DRIFTWATCH_REPORT_BATCH_SIZE:-10}
@@ -22,6 +33,7 @@ services:
     volumes:
       - ${DRIFTWATCH_DATA_DIR:-./data}:/app/data
     environment:
+      - DRIFTWATCH_MONGO_URI=${DRIFTWATCH_MONGO_URI:-mongodb://mongo:27017}
       - DRIFTWATCH_ANITYA_BASE_URL=${DRIFTWATCH_ANITYA_BASE_URL:-https://release-monitoring.org}
       - DRIFTWATCH_REPORT_BATCH_SIZE=${DRIFTWATCH_REPORT_BATCH_SIZE:-10}
       - DRIFTWATCH_REPORT_BATCH_CONCURRENCY=${DRIFTWATCH_REPORT_BATCH_CONCURRENCY:-2}
@@ -38,3 +50,21 @@ services:
 
 
 #    restart: unless-stopped
+
+  cron:
+    container_name: driftwatch-cron
+    build:
+      context: .
+      dockerfile: Dockerfile.cron
+    volumes:
+      - ${DRIFTWATCH_DATA_DIR:-./data}:/app/data
+      - .:/app
+    environment:
+      - DRIFTWATCH_ANITYA_BASE_URL=${DRIFTWATCH_ANITYA_BASE_URL:-https://release-monitoring.org}
+      - DRIFTWATCH_REPORT_BATCH_SIZE=${DRIFTWATCH_REPORT_BATCH_SIZE:-10}
+      - DRIFTWATCH_REPORT_BATCH_CONCURRENCY=${DRIFTWATCH_REPORT_BATCH_CONCURRENCY:-2}
+      - DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS=${DRIFTWATCH_REPORT_BATCH_PAUSE_SECONDS:-3}
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

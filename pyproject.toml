@@ -2,7 +2,7 @@
 name = "Driftwatch"
 version = "0.1.0"
 description = "ELN/Fedora package version drift vs upstream (Anitya + Koji)"
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 
 authors = [
   { name = "James Troy" }
@@ -12,6 +12,7 @@ dependencies = [
     "httpx>=0.28",
     "uvicorn[standard]>=0.34",
     "pydantic-settings>=2.7",
+    "pymongo[srv,zlib]>=4.7",
 ]
 
 [project.optional-dependencies]
@@ -34,7 +35,8 @@ dev = [
   "pytest-html>=4.1.0",
   "pytest-json-report>=1.5.0",
   "coverage[toml]>=7.14.0",
-    "respx>=0.22",
+  "respx>=0.22",
+  "mongomock>=4.1",
 ]
 
 

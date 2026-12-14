@@ -153,7 +153,12 @@ async def test_report_route_reseeds_when_empty(tmp_path, monkeypatch):
     monkeypatch.setattr("backend.services.uri_fetch.fetch_bytes", fetch)
     monkeypatch.setattr("backend.services.report_seed.fetch_bytes", fetch)
 
+    import mongomock
+
+    from backend.services.cache import TTLCache
+
     app = create_app(settings=settings)
+    app.state.cache = TTLCache(ttl_seconds=1200, collection=mongomock.MongoClient()["test"]["cache"])
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         resp = await client.get("/api/report")
