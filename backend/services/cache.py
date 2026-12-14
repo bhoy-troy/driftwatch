@@ -19,12 +19,19 @@ class TTLCache:
         if collection is not None:
             self._col = collection
             self._client = None
-        else:
+        elif uri:
             self._client = MongoClient(uri, socketTimeoutMS=120000, connectTimeoutMS=30000)
             self._col = self._client[db_name]["cache"]
+        else:
+            # No MongoDB — operate as a no-op cache; app falls back to JSON file.
+            logger.warning("No mongo_uri configured; cache disabled")
+            self._client = None
+            self._col = None
         self._ttl = ttl_seconds
 
     def get(self, key: str) -> Any | None:
+        if self._col is None:
+            return None
         logger.info("Getting %s", key)
         doc = self._col.find_one({"_id": key})
         if doc is None:
@@ -39,6 +46,8 @@ class TTLCache:
         return json.loads(zlib.decompress(doc["data"]))
 
     def set(self, key: str, value: Any, _retries: int = 3) -> None:
+        if self._col is None:
+            return
         logger.info("Setting %s", key)
         compressed = Binary(zlib.compress(json.dumps(value).encode()))
         for attempt in range(1, _retries + 1):
@@ -56,6 +65,8 @@ class TTLCache:
                 time.sleep(2 * attempt)
 
     def clear(self) -> None:
+        if self._col is None:
+            return
         self._col.delete_many({})
 
     def close(self) -> None:
