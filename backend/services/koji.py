@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 KOJI_COLUMNS = [
     {"key": "rawhide", "label": "Rawhide", "tag": "rawhide"},
-    {"key": "f45", "label": "F45", "tag": "f45-updates"},
+    {"key": "cs11", "label": "CS11", "tag": "c11s-candidate", "source": "centos-stream"},
     {"key": "epel10", "label": "EPEL10", "tag": "epel10"},
     {"key": "eln", "label": "ELN", "tag": "eln"},
 ]
@@ -60,33 +60,25 @@ class PersistentSafeTransport(xmlrpc.client.SafeTransport):
         self._host = None
 
 
-class KojiClient:
-    def __init__(
-        self,
-        url: str,
-        *,
-        max_retries: int = 4,
-        tag_pause: float = 0.15,
-        timeout: float = 60.0,
-    ):
+class _KojiBackend:
+    """Single Koji XML-RPC backend with retry and keep-alive."""
+
+    def __init__(self, url: str, *, max_retries: int = 4, timeout: float = 60.0):
         self._url = url
         self._max_retries = max_retries
-        self._tag_pause = tag_pause
         self._timeout = timeout
         self._transport = PersistentSafeTransport(timeout=timeout)
         self._proxy = xmlrpc.client.ServerProxy(url, allow_none=True, transport=self._transport)
-        self._thread_lock = threading.Lock()
-        self._async_lock = asyncio.Lock()
+        self._lock = threading.Lock()
 
     def _reset_session(self) -> None:
-        """Drop the keep-alive connection; next call opens a fresh session."""
-        logger.info("Resetting Koji keep-alive connection")
+        logger.info("Resetting Koji keep-alive connection for %s", self._url)
         self._transport.close()
         self._transport = PersistentSafeTransport(timeout=self._timeout)
         self._proxy = xmlrpc.client.ServerProxy(self._url, allow_none=True, transport=self._transport)
 
-    def _get_version_sync(self, tag: str, package: str) -> str | None:
-        with self._thread_lock:
+    def get_version_sync(self, tag: str, package: str) -> str | None:
+        with self._lock:
             last_exc: Exception | None = None
             for attempt in range(self._max_retries):
                 try:
@@ -135,10 +127,37 @@ class KojiClient:
                 )
             return None
 
-    async def get_version(self, tag: str, package: str) -> str | None:
-        logger.debug("Getting version for %s in %s", package, tag)
+    def close(self) -> None:
+        self._transport.close()
+
+
+class KojiClient:
+    def __init__(
+        self,
+        url: str,
+        *,
+        cs_url: str = "",
+        max_retries: int = 4,
+        tag_pause: float = 0.15,
+        timeout: float = 60.0,
+    ):
+        self._tag_pause = tag_pause
+        self._fedora = _KojiBackend(url, max_retries=max_retries, timeout=timeout)
+        self._cs = _KojiBackend(cs_url, max_retries=max_retries, timeout=timeout) if cs_url else None
+        # Single lock serializes all Koji calls; if one backend is slow it blocks the other.
+        # Split into per-backend locks if latency becomes a problem.
+        self._async_lock = asyncio.Lock()
+
+    def _backend_for(self, source: str) -> _KojiBackend:
+        if source == "centos-stream" and self._cs is not None:
+            return self._cs
+        return self._fedora
+
+    async def get_version(self, tag: str, package: str, *, source: str = "fedora") -> str | None:
+        logger.debug("Getting version for %s in %s (%s)", package, tag, source)
+        backend = self._backend_for(source)
         async with self._async_lock:
-            return await asyncio.to_thread(self._get_version_sync, tag, package)
+            return await asyncio.to_thread(backend.get_version_sync, tag, package)
 
     async def get_versions_for_package(self, package: str, *, eln_name: str | None = None) -> dict[str, str | None]:
         logger.info("Getting versions for %s", package)
@@ -146,11 +165,14 @@ class KojiClient:
         for i, col in enumerate(KOJI_COLUMNS):
             # Use the ELN-specific name for the eln tag when the package is renamed.
             name = eln_name if (eln_name and col["key"] == "eln") else package
-            out[col["key"]] = await self.get_version(col["tag"], name)
+            source = col.get("source", "fedora")
+            out[col["key"]] = await self.get_version(col["tag"], name, source=source)
             if self._tag_pause and i < len(KOJI_COLUMNS) - 1:
                 await asyncio.sleep(self._tag_pause)
         return out
 
     async def close(self) -> None:
         async with self._async_lock:
-            await asyncio.to_thread(self._transport.close)
+            await asyncio.to_thread(self._fedora.close)
+            if self._cs is not None:
+                await asyncio.to_thread(self._cs.close)

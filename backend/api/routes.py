@@ -164,7 +164,7 @@ async def refresh_one_package(name: str, request: Request):
         raise HTTPException(status_code=400, detail="Package name required")
 
     settings = request.app.state.settings
-    if name not in _eln_package_names(settings):
+    if name not in await _eln_package_names(settings):
         raise HTTPException(
             status_code=404,
             detail=(f"Package '{name}' is not on the ELN Content Resolver list (checkrel only tracks ELN packages)."),
@@ -190,7 +190,7 @@ async def refresh_one_package(name: str, request: Request):
 
     async with request.app.state.cache_lock:
         data = load_report_cache(cache_path)
-        data, _ = _prune_non_eln_packages(data, _eln_package_names(settings))
+        data, _ = _prune_non_eln_packages(data, await _eln_package_names(settings))
         data = upsert_package(data, row)
         save_report_cache(cache_path, data)
         request.app.state.cache.set("report_json", data)

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     cache_ttl_minutes: int = 20
     anitya_base_url: str = "https://release-monitoring.org"
     koji_url: str = "https://koji.fedoraproject.org/kojihub"
+    cs_koji_url: str = "https://kojihub.stream.centos.org/kojihub"
     packages_file: str = str(_PROJECT_ROOT / "data" / "packages.txt")
     ignore_file: str = str(_PROJECT_ROOT / "data" / "ignore.txt")
     report_cache_file: str = str(_PROJECT_ROOT / "data" / "report-cache.json")

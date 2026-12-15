@@ -51,7 +51,7 @@ async def main() -> int:
         args.pause,
     )
     anitya = AnityaClient(base_url=settings.anitya_base_url)
-    koji = KojiClient(url=settings.koji_url)
+    koji = KojiClient(url=settings.koji_url, cs_url=settings.cs_koji_url)
     path = Path(settings.report_cache_file)
     eln_overrides = await fetch_eln_overrides(settings.eln_overrides_url)
     try:

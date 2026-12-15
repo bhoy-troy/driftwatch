@@ -40,7 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.cache = TTLCache(uri=settings.mongo_uri, ttl_seconds=settings.cache_ttl_minutes * 60)
     app.state.anitya = AnityaClient(base_url=settings.anitya_base_url)
-    app.state.koji = KojiClient(url=settings.koji_url)
+    app.state.koji = KojiClient(url=settings.koji_url, cs_url=settings.cs_koji_url)
     app.state.settings = settings
     app.state.refresh_running = False
     app.state.refresh_error = None
