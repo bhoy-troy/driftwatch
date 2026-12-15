@@ -6,7 +6,7 @@ import asyncio
 import logging
 from pathlib import Path
 
-from backend.services.packages import fetch_eln_overrides, load_package_names
+from backend.services.packages import fetch_eln_overrides, get_package_names
 from backend.services.report import build_report
 from backend.services.report_cache import load_report_cache
 from backend.services.report_seed import report_cache_is_empty
@@ -35,7 +35,7 @@ async def run_report_refresh(app) -> bool:
     settings = app.state.settings
     path = Path(settings.report_cache_file)
     try:
-        names = load_package_names(Path(settings.packages_file), Path(settings.ignore_file))
+        names = await get_package_names(settings.packages_url, Path(settings.ignore_file))
         if not names:
             app.state.refresh_error = "No packages to report on"
             return True
@@ -45,7 +45,7 @@ async def run_report_refresh(app) -> bool:
             names,
             app.state.anitya,
             app.state.koji,
-            packages_source=settings.packages_file,
+            packages_source=settings.packages_url,
             batch_size=settings.report_batch_size,
             concurrency=settings.report_batch_concurrency,
             pause_seconds=settings.report_batch_pause_seconds,

@@ -20,10 +20,6 @@ import logging
 import sys
 from pathlib import Path
 
-
-# ⏺ 0 6 * * * . /path/to/.env && cd /path/to/driftwatch && .venv/bin/python scripts/refresh_packages.py && .venv/bin/python scripts/refresh_report.py
-
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -31,7 +27,7 @@ from backend.config import Settings  # noqa: E402
 from backend.services.anitya import AnityaClient  # noqa: E402
 from backend.services.cache import TTLCache  # noqa: E402
 from backend.services.koji import KojiClient  # noqa: E402
-from backend.services.packages import fetch_eln_overrides, load_package_names  # noqa: E402
+from backend.services.packages import fetch_eln_overrides, get_package_names  # noqa: E402
 from backend.services.report import build_report  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -46,7 +42,7 @@ async def main() -> int:
     parser.add_argument("--pause", type=float, default=settings.report_batch_pause_seconds)
     args = parser.parse_args()
 
-    names = load_package_names(Path(settings.packages_file), Path(settings.ignore_file))
+    names = await get_package_names(settings.packages_url, Path(settings.ignore_file))
     logger.info(
         "Building report for %s packages (batch=%s concurrency=%s pause=%ss)",
         len(names),
@@ -63,7 +59,7 @@ async def main() -> int:
             names,
             anitya,
             koji,
-            packages_source=settings.packages_file,
+            packages_source=settings.packages_url,
             batch_size=args.batch_size,
             concurrency=args.concurrency,
             pause_seconds=args.pause,

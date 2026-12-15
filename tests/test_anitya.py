@@ -165,9 +165,7 @@ class TestGetUpstreamVersion:
         assert await anitya.get_upstream_version("curl") == "8.23.0"
 
     @respx.mock
-    async def test_no_fedora_mapping_returns_none_even_if_same_name_project_exists(
-        self, anitya
-    ):
+    async def test_no_fedora_mapping_returns_none_even_if_same_name_project_exists(self, anitya):
         respx.get(
             "https://release-monitoring.org/api/v2/packages/",
             params={"name": "crontabs", "distribution": "Fedora"},

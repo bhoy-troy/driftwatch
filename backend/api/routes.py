@@ -16,7 +16,7 @@ from backend.api.schemas import (
     SuggestResponse,
 )
 from backend.services.koji import KOJI_COLUMNS
-from backend.services.packages import fetch_eln_overrides, load_package_names, refresh_packages_file
+from backend.services.packages import fetch_eln_overrides, get_package_names, refresh_packages_file
 from backend.services.report import build_package_row, package_row_found
 from backend.services.report_cache import (
     find_package,
@@ -36,9 +36,9 @@ router = APIRouter(prefix="/api")
 PAGE_SIZE = 30
 
 
-def _eln_package_names(settings) -> set[str]:
+async def _eln_package_names(settings) -> set[str]:
     """Allowed package names: Content Resolver ELN list minus ignore.txt."""
-    return set(load_package_names(Path(settings.packages_file), Path(settings.ignore_file)))
+    return set(await get_package_names(settings.packages_url, Path(settings.ignore_file)))
 
 
 def _prune_non_eln_packages(data: dict, allowed: set[str]) -> tuple[dict, int]:
@@ -70,11 +70,11 @@ def _finalize_cache_data(data: dict, cache_path: Path, allowed: set[str], mem) -
     return data
 
 
-def _load_cache_data(request: Request):
+async def _load_cache_data(request: Request):
     settings = request.app.state.settings
     cache_path = Path(settings.report_cache_file)
     mem = request.app.state.cache
-    allowed = _eln_package_names(settings)
+    allowed = await _eln_package_names(settings)
 
     # Always serve from MongoDB (last complete report). Fall back to JSON
     # file / URL seed only when MongoDB has nothing yet.
@@ -92,7 +92,9 @@ async def get_report(
     offset: int = Query(0, ge=0),
     limit: int = Query(PAGE_SIZE, ge=1, le=100),
     q: str | None = Query(None, description="Substring match on package name"),
-    mapped: bool | None = Query(None, description="Filter by release-monitoring Fedora mapping (false = no Fedora mapping)"),
+    mapped: bool | None = Query(
+        None, description=("Filter by release-monitoring Fedora mapping (false = no Fedora mapping)")
+    ),
     status: str | None = Query(
         None,
         pattern="^(current|behind|unmapped)$",
@@ -104,10 +106,10 @@ async def get_report(
     Live-fetch is only for ELN package names (packages.txt) missing from the
     cache mid-refresh — never for arbitrary search strings.
     """
-    data, cache_path = _load_cache_data(request)
+    data, cache_path = await _load_cache_data(request)
     live_fetched = False
     settings = request.app.state.settings
-    allowed = _eln_package_names(settings)
+    allowed = await _eln_package_names(settings)
 
     needle = (q or "").strip()
     # Only live-fetch ELN packages missing from cache (e.g. mid-batch refresh).
@@ -181,7 +183,9 @@ async def refresh_one_package(name: str, request: Request):
     if not package_row_found(row):
         raise HTTPException(
             status_code=404,
-            detail=(f"Package '{name}' was not found in release-monitoring or Koji (no mapping and no distro versions)."),
+            detail=(
+                f"Package '{name}' was not found in release-monitoring or Koji (no mapping and no distro versions)."
+            ),
         )
 
     async with request.app.state.cache_lock:
@@ -261,7 +265,7 @@ async def suggest(
     limit: int = Query(12, ge=1, le=30),
 ):
     """Autocomplete suggestions from the report cache (ranked; light typo tolerance)."""
-    data, _ = _load_cache_data(request)
+    data, _ = await _load_cache_data(request)
     rows = suggest_packages(data, q, limit=limit)
     return SuggestResponse(
         query=q,

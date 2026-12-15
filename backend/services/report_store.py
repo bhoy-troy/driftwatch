@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from backend.services.report_cache import parse_report_cache
 from backend.services.uri_fetch import fetch_bytes
@@ -33,11 +34,7 @@ class ReportStore:
         self._fetched_at: float | None = None
 
     def _fresh(self) -> bool:
-        return (
-            self._data is not None
-            and self._fetched_at is not None
-            and (self._time() - self._fetched_at) < self._ttl
-        )
+        return self._data is not None and self._fetched_at is not None and (self._time() - self._fetched_at) < self._ttl
 
     async def get(self) -> dict[str, Any]:
         if self._fresh():
@@ -56,9 +53,7 @@ class ReportStore:
                         exc,
                     )
                     return self._data
-                raise ReportStoreError(
-                    f"Failed to load report cache from {self._uri!r}: {exc}"
-                ) from exc
+                raise ReportStoreError(f"Failed to load report cache from {self._uri!r}: {exc}") from exc
             self._data = data
             self._fetched_at = self._time()
             return data

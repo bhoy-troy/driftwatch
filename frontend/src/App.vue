@@ -55,8 +55,8 @@
             />
           </div>
           <div
-            class="relative ml-auto w-full max-w-[280px] flex-[0_1_280px]"
             ref="searchWrap"
+            class="relative ml-auto w-full max-w-[280px] flex-[0_1_280px]"
           >
             <input
               v-model="searchInput"
@@ -151,7 +151,7 @@
       </div>
     </div>
 
-    <main class="min-h-0 flex-1 overflow-y-auto bg-white" ref="mainScroll">
+    <main ref="mainScroll" class="min-h-0 flex-1 overflow-y-auto bg-white">
       <div class="mx-auto w-full max-w-[1400px] px-5">
         <div v-if="loading && packages.length === 0" class="py-6 text-cr-muted">
           Loading report…
@@ -258,7 +258,7 @@ function mergePackages(incoming) {
 function formatTime(iso) {
   if (!iso) return "";
   try {
-    return new Date(iso).toLocaleString();
+    return new Date(iso).toLocaleDateString();
   } catch {
     return iso;
   }

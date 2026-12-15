@@ -41,9 +41,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, int]:
     return summary
 
 
-async def build_package_row(
-    name: str, anitya, koji, *, eln_overrides: dict[str, str] | None = None
-) -> dict[str, Any]:
+async def build_package_row(name: str, anitya, koji, *, eln_overrides: dict[str, str] | None = None) -> dict[str, Any]:
     """Live-fetch one package (release-monitoring + Koji) into a report row.
 
     Upstream version and release-monitoring project links come only from the
@@ -78,9 +76,7 @@ async def build_package_row(
             # Resolve project id with ecosystem so ambiguous names (curl) do not
             # attach the first same-named project (crates.io rust curl).
             if anitya_project:
-                project = await anitya.get_project_by_name(
-                    anitya_project, ecosystem=ecosystem
-                )
+                project = await anitya.get_project_by_name(anitya_project, ecosystem=ecosystem)
                 if project is not None:
                     anitya_project_id = project.get("id")
                     if not anitya_project:
@@ -115,9 +111,7 @@ def package_row_found(row: dict[str, Any]) -> bool:
     return any(v is not None and v != "" for v in versions.values())
 
 
-async def _build_one(
-    name: str, anitya, koji, *, eln_overrides: dict[str, str] | None = None
-) -> dict[str, Any]:
+async def _build_one(name: str, anitya, koji, *, eln_overrides: dict[str, str] | None = None) -> dict[str, Any]:
     return await build_package_row(name, anitya, koji, eln_overrides=eln_overrides)
 
 

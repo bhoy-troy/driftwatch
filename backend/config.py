@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     report_batch_pause_seconds: float = 3.0
     # In-process periodic rebuild of report_cache_file (0 = disabled)
     refresh_interval_hours: float = 6.0
-    eln_overrides_url: str = "https://raw.githubusercontent.com/fedora-eln/elnbuildsync-config/production/elnbuildsync_dynamic.yaml"
+    eln_overrides_url: str = (
+        "https://raw.githubusercontent.com/fedora-eln/elnbuildsync-config/production/elnbuildsync_dynamic.yaml"
+    )
     mongo_uri: str = ""
     host: str = "0.0.0.0"
     port: int = 8000

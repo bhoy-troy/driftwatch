@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from backend.services.report_cache import load_report_cache
 from backend.services.uri_fetch import fetch_bytes
@@ -57,11 +58,7 @@ def seed_report_cache_from_url(
             return False
 
         now = time.monotonic()
-        if (
-            not only_if_missing
-            and _last_fail_mono
-            and (now - _last_fail_mono) < _FAIL_BACKOFF_SECONDS
-        ):
+        if not only_if_missing and _last_fail_mono and (now - _last_fail_mono) < _FAIL_BACKOFF_SECONDS:
             return False
 
         # Another waiter may have populated the file while we queued.

@@ -40,7 +40,7 @@ jobs:
           allow-prereleases: true
       - run: pip install pip-audit
       - run: pip install -e .
-      - run: pip-audit
+      - run: pip-audit --skip-editable
 
   frontend:
     runs-on: ubuntu-latest

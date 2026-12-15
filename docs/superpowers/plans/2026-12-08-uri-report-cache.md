@@ -133,9 +133,7 @@ def _fetch_s3(parsed) -> bytes:
     try:
         import boto3
     except ImportError as exc:
-        raise UnsupportedURIError(
-            "s3:// URIs require boto3 (pip install 'Driftwatch[s3]')"
-        ) from exc
+        raise UnsupportedURIError("s3:// URIs require boto3 (pip install 'Driftwatch[s3]')") from exc
     bucket = parsed.netloc
     key = parsed.path.lstrip("/")
     if not bucket or not key:
@@ -211,7 +209,9 @@ def _write_cache(path: Path, names: list[str]) -> None:
         json.dumps(
             {
                 "generated_at": "2026-01-01T00:00:00Z",
-                "packages": [{"name": n, "upstream": None, "mapped": True, "versions": {}, "status": "unmapped"} for n in names],
+                "packages": [
+                    {"name": n, "upstream": None, "mapped": True, "versions": {}, "status": "unmapped"} for n in names
+                ],
             }
         )
     )
@@ -318,11 +318,7 @@ class ReportStore:
         self._fetched_at: float | None = None
 
     def _fresh(self) -> bool:
-        return (
-            self._data is not None
-            and self._fetched_at is not None
-            and (self._time() - self._fetched_at) < self._ttl
-        )
+        return self._data is not None and self._fetched_at is not None and (self._time() - self._fetched_at) < self._ttl
 
     async def get(self) -> dict[str, Any]:
         if self._fresh():
@@ -517,6 +513,7 @@ Replace `_load_cache_data` and report handlers:
 
 ```python
 from backend.services.report_store import ReportStoreError
+
 
 async def _load_cache_data(request: Request) -> dict:
     try:

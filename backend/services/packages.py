@@ -7,6 +7,7 @@ import yaml
 logger = logging.getLogger(__name__)
 
 _eln_overrides_cache = None
+_package_names_cache: list[str] | None = None
 
 DEFAULT_PACKAGES_URL = "https://tiny.distro.builders/view-all-source-package-name-list--view-eln.txt"
 
@@ -44,6 +45,19 @@ def write_packages_file(path: Path, names: list[str], source_url: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     header = f"# ELN source packages from content-resolver\n# Source: {source_url}\n# Count: {len(names)}\n"
     path.write_text(header + "\n".join(names) + "\n")
+
+
+async def get_package_names(url: str, ignore_file: Path) -> list[str]:
+    """Fetch ELN package names from URL (cached in-process), minus ignore list."""
+    global _package_names_cache
+    if _package_names_cache is not None:
+        return _package_names_cache
+    names = await fetch_package_names(url)
+    ignored = set(_read_names(ignore_file))
+    result = [n for n in names if n not in ignored]
+    _package_names_cache = result
+    logger.info("Loaded %d ELN package names from %s", len(result), url)
+    return result
 
 
 async def fetch_eln_overrides(url: str) -> dict[str, str]:

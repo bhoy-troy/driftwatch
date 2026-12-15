@@ -57,9 +57,7 @@ class AnityaClient:
         items = data.get("items", [])
         return items[0] if items else None
 
-    async def get_project_by_name(
-        self, name: str, *, ecosystem: str | None = None
-    ) -> dict | None:
+    async def get_project_by_name(self, name: str, *, ecosystem: str | None = None) -> dict | None:
         """Look up a release-monitoring project by name (and ecosystem when known).
 
         Multiple release-monitoring projects can share a name (e.g. curl C library vs crates.io).

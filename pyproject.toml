@@ -1,6 +1,6 @@
 [project]
 name = "Driftwatch"
-version = "0.1.0"
+version = "0.2.0"
 description = "ELN/Fedora package version drift vs upstream (Anitya + Koji)"
 requires-python = ">=3.13"
 
@@ -17,9 +17,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-s3 = [
-  "boto3>=1.34",
-]
 dev = [
   "ruff>=0.15.0",
   # Core testing
@@ -33,6 +30,7 @@ dev = [
   "faker>=22.0.0",
   "freezegun>=1.4.0",
   # Quality & reporting
+  "pip-audit>=2.0.0",
   "pytest-html>=4.1.0",
   "pytest-json-report>=1.5.0",
   "coverage[toml]>=7.14.0",

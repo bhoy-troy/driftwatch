@@ -140,9 +140,7 @@ class KojiClient:
         async with self._async_lock:
             return await asyncio.to_thread(self._get_version_sync, tag, package)
 
-    async def get_versions_for_package(
-        self, package: str, *, eln_name: str | None = None
-    ) -> dict[str, str | None]:
+    async def get_versions_for_package(self, package: str, *, eln_name: str | None = None) -> dict[str, str | None]:
         logger.info("Getting versions for %s", package)
         out: dict[str, str | None] = {}
         for i, col in enumerate(KOJI_COLUMNS):

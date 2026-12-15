@@ -22,9 +22,7 @@ def test_file_uri(tmp_path: Path):
 
 @respx.mock
 def test_https():
-    respx.get("https://example.test/report.json").mock(
-        return_value=httpx.Response(200, content=b'{"packages":[]}')
-    )
+    respx.get("https://example.test/report.json").mock(return_value=httpx.Response(200, content=b'{"packages":[]}'))
     assert json.loads(fetch_bytes("https://example.test/report.json"))["packages"] == []
 
 

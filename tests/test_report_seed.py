@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import pytest
 
@@ -41,12 +40,8 @@ def _reset_seed():
 def test_report_cache_is_empty():
     assert report_cache_is_empty({"generated_at": None, "packages": []})
     assert report_cache_is_empty({"packages": []})
-    assert not report_cache_is_empty(
-        {"generated_at": "2026-01-01T00:00:00Z", "packages": [_pkg("curl")]}
-    )
-    assert not report_cache_is_empty(
-        {"generated_at": "2026-01-01T00:00:00Z", "packages": []}
-    )
+    assert not report_cache_is_empty({"generated_at": "2026-01-01T00:00:00Z", "packages": [_pkg("curl")]})
+    assert not report_cache_is_empty({"generated_at": "2026-01-01T00:00:00Z", "packages": []})
 
 
 def test_empty_cache_with_url_fetches_and_serves(tmp_path):
