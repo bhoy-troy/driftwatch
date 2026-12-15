@@ -1,0 +1,29 @@
+name: Refresh report
+
+on:
+  schedule:
+    # GitHub Actions scheduled runs can be delayed up to 15+ min under load;
+    # not suitable if exact timing matters — use Railway cron or external scheduler instead.
+    - cron: "17 */6 * * *"   # every 6 hours (off-minute to avoid GH burst)
+  workflow_dispatch:          # manual trigger from Actions tab
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          allow-prereleases: true
+      - run: pip install -e .
+      - name: Rebuild report cache
+        env:
+          DRIFTWATCH_MONGO_URI: ${{ secrets.DRIFTWATCH_MONGO_URI }}
+        run: python scripts/refresh_report.py --batch-size 20 --concurrency 4 --pause 2
+      - name: Upload to gist
+        if: hashFiles('data/report-cache.json') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GIST_PAT }}
+        run: gh gist edit ${{ secrets.REPORT_GIST_ID }} -f report-cache.json data/report-cache.json
