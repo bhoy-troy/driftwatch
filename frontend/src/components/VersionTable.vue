@@ -5,9 +5,6 @@
     <thead>
       <tr>
         <th
-          class="border-b border-cr-border px-3 py-2.5 text-center font-bold text-cr-text"
-        ></th>
-        <th
           class="border-b border-cr-border px-3 py-2.5 text-left font-bold text-cr-text"
         >
           Package
@@ -30,7 +27,7 @@
       <tr v-if="packages.length === 0">
         <td
           class="px-3 py-6 text-left font-sans text-cr-muted"
-          :colspan="3 + visibleDistros.length"
+          :colspan="2 + visibleDistros.length"
         >
           {{ emptyMessage }}
         </td>
@@ -45,17 +42,6 @@
             : ''
         "
       >
-        <td class="w-10 border-b border-cr-border bg-white p-1 text-center">
-          <button
-            type="button"
-            class="h-7 w-7 cursor-pointer rounded border border-cr-border-light bg-white text-sm leading-none text-cr-muted hover:border-cr-primary hover:text-cr-text disabled:cursor-wait disabled:opacity-50"
-            :disabled="refreshing.has(pkg.name)"
-            :title="`Refresh ${pkg.name}`"
-            @click="emit('refresh', pkg.name)"
-          >
-            {{ refreshing.has(pkg.name) ? "…" : "↻" }}
-          </button>
-        </td>
         <td
           class="border-b border-cr-border bg-white px-3 py-2 text-left font-semibold"
         >
@@ -122,12 +108,9 @@ const props = defineProps({
   packages: { type: Array, required: true },
   distros: { type: Array, required: true },
   visible: { type: Set, required: true },
-  refreshing: { type: Set, default: () => new Set() },
   highlight: { type: String, default: null },
   emptyMessage: { type: String, default: "No packages in report" },
 });
-
-const emit = defineEmits(["refresh"]);
 
 const visibleDistros = computed(() =>
   props.distros.filter((d) => props.visible.has(d.key)),

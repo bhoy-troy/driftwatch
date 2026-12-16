@@ -17,6 +17,7 @@ export default [
         clearInterval: "readonly",
         URLSearchParams: "readonly",
         CSS: "readonly",
+        requestAnimationFrame: "readonly",
         console: "readonly",
       },
     },

@@ -4,14 +4,12 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
+  base: "/driftwatch/",
   server: {
     port: 5173,
-    proxy: {
-      "/api": "http://localhost:8000",
-    },
   },
   build: {
-    outDir: "../static",
+    outDir: "../docs",
     emptyOutDir: true,
   },
 });

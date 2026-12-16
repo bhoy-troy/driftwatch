@@ -66,15 +66,15 @@
               autocomplete="off"
               @input="onSearchInput"
               @keydown="onSearchKeydown"
-              @focus="showSuggestions = suggestions.length > 0"
+              @focus="showSuggestions = filteredSuggestions.length > 0"
             />
             <ul
-              v-if="showSuggestions && suggestions.length"
+              v-if="showSuggestions && filteredSuggestions.length"
               class="absolute top-[calc(100%+4px)] right-0 left-0 z-20 m-0 max-h-[280px] list-none overflow-y-auto rounded-md border border-cr-border-light bg-white py-1 shadow-lg"
               role="listbox"
             >
               <li
-                v-for="(s, i) in suggestions"
+                v-for="(s, i) in filteredSuggestions"
                 :key="s.name"
                 :class="[
                   'flex cursor-pointer justify-between gap-3 px-3 py-2 text-sm',
@@ -140,11 +140,11 @@
           <button
             type="button"
             class="ml-2 cursor-pointer rounded border border-cr-border-light bg-white px-2 py-0.5 text-xs text-cr-muted hover:border-cr-primary hover:text-cr-text disabled:cursor-wait disabled:opacity-50"
-            :disabled="loading || loadingMore"
-            title="Reload report from server"
-            @click="resetAndLoad"
+            :disabled="loading"
+            title="Reload report data"
+            @click="reloadData"
           >
-            {{ loading || loadingMore ? "…" : "Refresh" }}
+            {{ loading ? "…" : "Refresh" }}
           </button>
         </div>
 
@@ -154,32 +154,26 @@
         >
           {{ error }}
         </div>
-        <div v-if="warning" class="pt-1 text-sm text-cr-behind">
-          {{ warning }}
-        </div>
       </div>
     </div>
 
     <main ref="mainScroll" class="min-h-0 flex-1 overflow-y-auto bg-white">
       <div class="mx-auto w-full max-w-[1400px] px-5">
-        <div v-if="loading && packages.length === 0" class="py-6 text-cr-muted">
+        <div v-if="loading && allPackages.length === 0" class="py-6 text-cr-muted">
           Loading report…
         </div>
 
         <VersionTable
-          v-if="!(loading && packages.length === 0)"
+          v-if="!(loading && allPackages.length === 0)"
           :packages="packages"
           :distros="distros"
           :visible="visibleDistros"
-          :refreshing="refreshingPackages"
           :highlight="highlightName"
           :empty-message="emptyMessage"
-          @refresh="refreshRow"
         />
 
         <div class="min-h-12 px-0 pt-4 pb-8 text-center text-xs text-cr-muted">
-          <span v-if="loadingMore">Loading packages…</span>
-          <span v-else-if="!loading && packages.length"
+          <span v-if="!loading && packages.length"
             >{{ packages.length }} packages</span
           >
         </div>
@@ -191,30 +185,15 @@
 </template>
 
 <script setup>
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  reactive,
-  ref,
-  watch,
-} from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import DistroToggles from "./components/DistroToggles.vue";
 import Footer from "./components/Footer.vue";
 import VersionTable from "./components/VersionTable.vue";
-import {
-  getConfig,
-  getReport,
-  getSuggestions,
-  refreshPackage,
-} from "./composables/useApi.js";
+import { clearCache, fetchReport } from "./composables/useApi.js";
 
-const PAGE_SIZE = 30;
-const SEARCH_DELAY_MS = 550;
-const SUGGEST_DELAY_MS = 250;
 const SEARCH_MIN_CHARS = 2;
+const SUGGEST_LIMIT = 12;
 
 const route = useRoute();
 const isUnmappedView = computed(() => route.name === "unmapped");
@@ -232,18 +211,15 @@ const allPackages = ref([]);
 const generatedAt = ref(null);
 const searchInput = ref("");
 const error = ref(null);
-const warning = ref(null);
 const loading = ref(true);
-const loadingMore = ref(false);
-const scrollOffset = ref(0);
 const searchWrap = ref(null);
 const mainScroll = ref(null);
-const refreshingPackages = reactive(new Set());
 const highlightName = ref(null);
 
-const suggestions = ref([]);
 const showSuggestions = ref(false);
 const suggestIndex = ref(-1);
+
+let searchTimer = null;
 
 const packages = computed(() => {
   let list = allPackages.value;
@@ -276,22 +252,23 @@ const emptyMessage = computed(() => {
       return "No current (up to date) packages";
     if (statusFilter.value === "behind") return "No behind packages";
   }
-  return "No packages in report cache — run scripts/refresh_report.py";
+  return "No packages in report cache";
 });
 
-let searchTimer = null;
-let suggestTimer = null;
-let populateToken = 0;
-
-function mergePackages(incoming) {
-  const byName = new Map(allPackages.value.map((p) => [p.name, p]));
-  for (const p of incoming) {
-    byName.set(p.name, p);
+const filteredSuggestions = computed(() => {
+  const q = searchInput.value.trim().toLowerCase();
+  if (q.length < SEARCH_MIN_CHARS) return [];
+  const exact = [];
+  const prefix = [];
+  const contains = [];
+  for (const p of allPackages.value) {
+    const name = p.name.toLowerCase();
+    if (name === q) exact.push(p);
+    else if (name.startsWith(q)) prefix.push(p);
+    else if (name.includes(q)) contains.push(p);
   }
-  allPackages.value = [...byName.values()].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-  );
-}
+  return [...exact, ...prefix, ...contains].slice(0, SUGGEST_LIMIT);
+});
 
 function formatTime(iso) {
   if (!iso) return "";
@@ -302,184 +279,75 @@ function formatTime(iso) {
   }
 }
 
-function reportQuery(extra = {}) {
-  return {
-    offset: scrollOffset.value,
-    limit: PAGE_SIZE,
-    ...extra,
-  };
-}
-
-/** Fetch every page via offset/limit until the API reports no more. */
-async function populateAll() {
-  const token = ++populateToken;
-  loadingMore.value = true;
-  error.value = null;
-  try {
-    let hasMore = true;
-    while (hasMore) {
-      if (token !== populateToken) return;
-      const page = await getReport(reportQuery());
-      if (token !== populateToken) return;
-      if (page.generated_at) generatedAt.value = page.generated_at;
-      const batch = page.packages || [];
-      mergePackages(batch);
-      scrollOffset.value += batch.length;
-      hasMore = Boolean(page.has_more) && batch.length > 0;
-      loading.value = false;
-    }
-  } catch (e) {
-    if (token === populateToken) error.value = e.message;
-  } finally {
-    if (token === populateToken) {
-      loadingMore.value = false;
-      loading.value = false;
-    }
-  }
-}
-
-async function resetAndLoad() {
-  populateToken += 1;
-  allPackages.value = [];
-  scrollOffset.value = 0;
+async function loadData() {
   loading.value = true;
-  highlightName.value = null;
-  searchInput.value = "";
-  suggestions.value = [];
-  showSuggestions.value = false;
-  if (mainScroll.value) mainScroll.value.scrollTop = 0;
-  await populateAll();
-}
-
-function pickSearchTarget(hits, needle) {
-  const lower = needle.toLowerCase();
-  return (
-    hits.find((p) => p.name.toLowerCase() === lower) ||
-    hits.find((p) => p.name.toLowerCase().startsWith(lower)) ||
-    hits[0] ||
-    null
-  );
-}
-
-async function scrollToPackage(name) {
-  highlightName.value = name;
-  await nextTick();
-  const root = mainScroll.value;
-  for (let i = 0; i < 12; i++) {
-    const el = root?.querySelector(`tr[data-package="${CSS.escape(name)}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      return true;
-    }
-    await new Promise((r) => setTimeout(r, 40));
-  }
-  return false;
-}
-
-async function ensurePackageLoaded(name) {
-  const existing = packages.value.find(
-    (p) => p.name.toLowerCase() === name.toLowerCase(),
-  );
-  if (existing) return existing;
-
-  // Pull from cache search (and live-fetch if missing)
-  const page = await getReport({
-    ...reportQuery({ offset: 0, limit: 100, q: name }),
-  });
-  if (page.generated_at) generatedAt.value = page.generated_at;
-  const hits = page.packages || [];
-  mergePackages(hits);
-
-  let row = hits.find((p) => p.name.toLowerCase() === name.toLowerCase());
-  if (row) return row;
-
-  // Last resort: force live refresh for this exact name
-  try {
-    row = await refreshPackage(name);
-    mergePackages([row]);
-    return row;
-  } catch {
-    return hits[0] || null;
-  }
-}
-
-async function runSearch(q) {
-  const needle = q.trim();
-  if (!needle) {
-    warning.value = null;
-    highlightName.value = null;
-    return;
-  }
-  if (needle.length < SEARCH_MIN_CHARS) {
-    warning.value = null;
-    return;
-  }
   error.value = null;
-  warning.value = null;
   try {
-    const page = await getReport({
-      ...reportQuery({ offset: 0, limit: 100, q: needle }),
-    });
-    const hits = page.packages || [];
-    mergePackages(hits);
-    const target = pickSearchTarget(hits, needle);
-    if (target) await scrollToPackage(target.name);
-    else highlightName.value = null;
+    const data = await fetchReport();
+    allPackages.value = (data.packages || []).sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
+    generatedAt.value = data.generated_at || null;
+    if (data.columns) {
+      distros.value = data.columns.map((c) => ({
+        key: c.key,
+        label: c.label,
+        default_visible: true,
+      }));
+      if (!visibleDistros.size) {
+        distros.value.forEach((d) => visibleDistros.add(d.key));
+      }
+    }
   } catch (e) {
     error.value = e.message;
-    highlightName.value = null;
+  } finally {
+    loading.value = false;
   }
 }
 
-async function fetchSuggestions(q) {
-  const needle = q.trim();
-  if (needle.length < SEARCH_MIN_CHARS) {
-    suggestions.value = [];
-    showSuggestions.value = false;
-    suggestIndex.value = -1;
-    return;
-  }
-  try {
-    const data = await getSuggestions(needle);
-    suggestions.value = data.suggestions || [];
-    showSuggestions.value = suggestions.value.length > 0;
-    suggestIndex.value = suggestions.value.length ? 0 : -1;
-  } catch {
-    suggestions.value = [];
-    showSuggestions.value = false;
-  }
+async function reloadData() {
+  clearCache();
+  await loadData();
 }
 
-async function selectSuggestion(s) {
+function scrollToPackage(name) {
+  highlightName.value = name;
+  requestAnimationFrame(() => {
+    const el = mainScroll.value?.querySelector(
+      `tr[data-package="${CSS.escape(name)}"]`,
+    );
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+}
+
+function selectSuggestion(s) {
   searchInput.value = s.name;
   showSuggestions.value = false;
-  suggestions.value = [];
   suggestIndex.value = -1;
-  clearTimeout(searchTimer);
-  error.value = null;
-  warning.value = null;
-  try {
-    const row = await ensurePackageLoaded(s.name);
-    if (row) await scrollToPackage(row.name);
-  } catch (e) {
-    error.value = e.message;
-  }
+  scrollToPackage(s.name);
 }
 
 function onSearchInput() {
   clearTimeout(searchTimer);
-  clearTimeout(suggestTimer);
-  warning.value = null;
-  const q = searchInput.value;
-  suggestTimer = setTimeout(() => fetchSuggestions(q), SUGGEST_DELAY_MS);
-  searchTimer = setTimeout(() => runSearch(q), SEARCH_DELAY_MS);
+  const q = searchInput.value.trim();
+  showSuggestions.value = q.length >= SEARCH_MIN_CHARS;
+  suggestIndex.value = filteredSuggestions.value.length ? 0 : -1;
+  searchTimer = setTimeout(() => {
+    if (q.length >= SEARCH_MIN_CHARS) {
+      const match = filteredSuggestions.value[0];
+      if (match) scrollToPackage(match.name);
+    } else {
+      highlightName.value = null;
+    }
+  }, 300);
 }
 
 function onSearchKeydown(e) {
-  if (!showSuggestions.value || !suggestions.value.length) {
+  if (!showSuggestions.value || !filteredSuggestions.value.length) {
     if (e.key === "Enter") {
       clearTimeout(searchTimer);
-      runSearch(searchInput.value);
+      const match = filteredSuggestions.value[0];
+      if (match) scrollToPackage(match.name);
     }
     return;
   }
@@ -487,14 +355,14 @@ function onSearchKeydown(e) {
     e.preventDefault();
     suggestIndex.value = Math.min(
       suggestIndex.value + 1,
-      suggestions.value.length - 1,
+      filteredSuggestions.value.length - 1,
     );
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
     suggestIndex.value = Math.max(suggestIndex.value - 1, 0);
   } else if (e.key === "Enter") {
     e.preventDefault();
-    const s = suggestions.value[suggestIndex.value];
+    const s = filteredSuggestions.value[suggestIndex.value];
     if (s) selectSuggestion(s);
   } else if (e.key === "Escape") {
     showSuggestions.value = false;
@@ -512,21 +380,6 @@ function toggleDistro(key) {
   else visibleDistros.add(key);
 }
 
-async function refreshRow(name) {
-  if (refreshingPackages.has(name)) return;
-  refreshingPackages.add(name);
-  error.value = null;
-  warning.value = null;
-  try {
-    const row = await refreshPackage(name);
-    mergePackages([row]);
-  } catch (e) {
-    warning.value = e.message;
-  } finally {
-    refreshingPackages.delete(name);
-  }
-}
-
 watch([() => route.name, statusFilter], () => {
   highlightName.value = null;
   if (mainScroll.value) mainScroll.value.scrollTop = 0;
@@ -534,24 +387,11 @@ watch([() => route.name, statusFilter], () => {
 
 onMounted(async () => {
   document.addEventListener("click", onDocClick);
-  try {
-    const config = await getConfig();
-    distros.value = config.distros;
-    config.distros.forEach((d) => {
-      if (d.default_visible !== false) visibleDistros.add(d.key);
-    });
-  } catch (e) {
-    error.value = e.message;
-    loading.value = false;
-    return;
-  }
-  await resetAndLoad();
+  await loadData();
 });
 
 onBeforeUnmount(() => {
-  populateToken += 1;
   clearTimeout(searchTimer);
-  clearTimeout(suggestTimer);
   document.removeEventListener("click", onDocClick);
 });
 </script>
