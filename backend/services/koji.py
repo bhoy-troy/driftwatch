@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 KOJI_COLUMNS = [
     {"key": "rawhide", "label": "Rawhide", "tag": "rawhide"},
-    {"key": "cs11", "label": "CS11", "tag": "c11s-candidate", "source": "centos-stream"},
+    {"key": "cs11", "label": "RHEL11/CS11", "tag": "c11s-candidate", "source": "centos-stream"},
     {"key": "epel10", "label": "EPEL10", "tag": "epel10"},
     {"key": "eln", "label": "ELN", "tag": "eln"},
 ]
