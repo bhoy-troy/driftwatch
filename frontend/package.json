@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "format:check": "prettier --check src/"
+    "format:check": "prettier --check src/",
+    "format:fix": "prettier --write src/"
   },
   "keywords": [],
   "author": "",

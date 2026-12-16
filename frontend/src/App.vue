@@ -137,6 +137,15 @@
           <span class="font-normal text-cr-muted">
             · showing {{ packages.length }}</span
           >
+          <button
+            type="button"
+            class="ml-2 cursor-pointer rounded border border-cr-border-light bg-white px-2 py-0.5 text-xs text-cr-muted hover:border-cr-primary hover:text-cr-text disabled:cursor-wait disabled:opacity-50"
+            :disabled="loading || loadingMore"
+            title="Reload report from server"
+            @click="resetAndLoad"
+          >
+            {{ loading || loadingMore ? "…" : "Refresh" }}
+          </button>
         </div>
 
         <div
@@ -209,7 +218,6 @@ const SEARCH_MIN_CHARS = 2;
 
 const route = useRoute();
 const isUnmappedView = computed(() => route.name === "unmapped");
-const mappedFilter = computed(() => (isUnmappedView.value ? false : undefined));
 
 const statusOptions = [
   { value: "all", label: "All" },
@@ -220,8 +228,7 @@ const statusFilter = ref("all");
 
 const distros = ref([]);
 const visibleDistros = reactive(new Set());
-const packages = ref([]);
-const summary = ref(null);
+const allPackages = ref([]);
 const generatedAt = ref(null);
 const searchInput = ref("");
 const error = ref(null);
@@ -233,24 +240,55 @@ const searchWrap = ref(null);
 const mainScroll = ref(null);
 const refreshingPackages = reactive(new Set());
 const highlightName = ref(null);
-const emptyMessage = ref(
-  "No packages in report cache — run scripts/refresh_report.py",
-);
 
 const suggestions = ref([]);
 const showSuggestions = ref(false);
 const suggestIndex = ref(-1);
+
+const packages = computed(() => {
+  let list = allPackages.value;
+  if (isUnmappedView.value) {
+    list = list.filter((p) => p.mapped === false);
+  }
+  if (statusFilter.value && statusFilter.value !== "all") {
+    list = list.filter((p) => p.status === statusFilter.value);
+  }
+  return list;
+});
+
+const summary = computed(() => {
+  const all = allPackages.value;
+  if (!all.length) return null;
+  return {
+    total: all.length,
+    current: all.filter((p) => p.status === "current").length,
+    behind: all.filter((p) => p.status === "behind").length,
+    unmapped: all.filter((p) => p.status === "unmapped").length,
+    no_fedora_mapping: all.filter((p) => p.mapped === false).length,
+  };
+});
+
+const emptyMessage = computed(() => {
+  if (allPackages.value.length > 0) {
+    if (isUnmappedView.value)
+      return "No packages without a Rawhide Anitya mapping";
+    if (statusFilter.value === "current")
+      return "No current (up to date) packages";
+    if (statusFilter.value === "behind") return "No behind packages";
+  }
+  return "No packages in report cache — run scripts/refresh_report.py";
+});
 
 let searchTimer = null;
 let suggestTimer = null;
 let populateToken = 0;
 
 function mergePackages(incoming) {
-  const byName = new Map(packages.value.map((p) => [p.name, p]));
+  const byName = new Map(allPackages.value.map((p) => [p.name, p]));
   for (const p of incoming) {
     byName.set(p.name, p);
   }
-  packages.value = [...byName.values()].sort((a, b) =>
+  allPackages.value = [...byName.values()].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
   );
 }
@@ -265,32 +303,11 @@ function formatTime(iso) {
 }
 
 function reportQuery(extra = {}) {
-  const params = {
+  return {
     offset: scrollOffset.value,
     limit: PAGE_SIZE,
     ...extra,
   };
-  if (mappedFilter.value !== undefined) {
-    params.mapped = mappedFilter.value;
-  }
-  if (statusFilter.value && statusFilter.value !== "all") {
-    params.status = statusFilter.value;
-  }
-  return params;
-}
-
-function setEmptyMessage(total) {
-  if (total !== 0) return;
-  if (isUnmappedView.value) {
-    emptyMessage.value = "No packages without a Rawhide Anitya mapping";
-  } else if (statusFilter.value === "current") {
-    emptyMessage.value = "No current (up to date) packages";
-  } else if (statusFilter.value === "behind") {
-    emptyMessage.value = "No behind packages";
-  } else {
-    emptyMessage.value =
-      "No packages in report cache — run scripts/refresh_report.py";
-  }
 }
 
 /** Fetch every page via offset/limit until the API reports no more. */
@@ -304,13 +321,11 @@ async function populateAll() {
       if (token !== populateToken) return;
       const page = await getReport(reportQuery());
       if (token !== populateToken) return;
-      if (page.summary) summary.value = page.summary;
       if (page.generated_at) generatedAt.value = page.generated_at;
       const batch = page.packages || [];
       mergePackages(batch);
       scrollOffset.value += batch.length;
       hasMore = Boolean(page.has_more) && batch.length > 0;
-      setEmptyMessage(page.total || 0);
       loading.value = false;
     }
   } catch (e) {
@@ -325,7 +340,7 @@ async function populateAll() {
 
 async function resetAndLoad() {
   populateToken += 1;
-  packages.value = [];
+  allPackages.value = [];
   scrollOffset.value = 0;
   loading.value = true;
   highlightName.value = null;
@@ -371,7 +386,6 @@ async function ensurePackageLoaded(name) {
   const page = await getReport({
     ...reportQuery({ offset: 0, limit: 100, q: name }),
   });
-  if (page.summary) summary.value = page.summary;
   if (page.generated_at) generatedAt.value = page.generated_at;
   const hits = page.packages || [];
   mergePackages(hits);
@@ -513,15 +527,9 @@ async function refreshRow(name) {
   }
 }
 
-watch(
-  () => route.name,
-  () => {
-    resetAndLoad();
-  },
-);
-
-watch(statusFilter, () => {
-  resetAndLoad();
+watch([() => route.name, statusFilter], () => {
+  highlightName.value = null;
+  if (mainScroll.value) mainScroll.value.scrollTop = 0;
 });
 
 onMounted(async () => {
