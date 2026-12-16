@@ -28,7 +28,6 @@ class Settings(BaseSettings):
     eln_overrides_url: str = (
         "https://raw.githubusercontent.com/fedora-eln/elnbuildsync-config/production/elnbuildsync_dynamic.yaml"
     )
-    mongo_uri: str = ""
     host: str = "0.0.0.0"
     port: int = 8000
 

@@ -12,7 +12,6 @@ dependencies = [
     "httpx>=0.28",
     "uvicorn[standard]>=0.34",
     "pydantic-settings>=2.7",
-    "pymongo[srv,zlib]>=4.7",
     "pyyaml>=6.0",
 ]
 
@@ -35,7 +34,6 @@ dev = [
   "pytest-json-report>=1.5.0",
   "coverage[toml]>=7.14.0",
   "respx>=0.22",
-  "mongomock>=4.1",
 ]
 
 

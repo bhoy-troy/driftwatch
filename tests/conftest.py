@@ -1,4 +1,3 @@
-import mongomock
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -20,8 +19,7 @@ def settings(tmp_path):
 
 @pytest.fixture
 def cache():
-    client = mongomock.MongoClient()
-    return TTLCache(ttl_seconds=1200, collection=client["test"]["cache"])
+    return TTLCache(ttl_seconds=1200)
 
 
 @pytest.fixture

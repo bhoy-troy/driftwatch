@@ -25,7 +25,6 @@ sys.path.insert(0, str(ROOT))
 
 from backend.config import Settings  # noqa: E402
 from backend.services.anitya import AnityaClient  # noqa: E402
-from backend.services.cache import TTLCache  # noqa: E402
 from backend.services.koji import KojiClient  # noqa: E402
 from backend.services.packages import fetch_eln_overrides, get_package_names  # noqa: E402
 from backend.services.report import build_report  # noqa: E402
@@ -68,13 +67,6 @@ async def main() -> int:
         )
     finally:
         await anitya.close()
-
-    cache = TTLCache(uri=settings.mongo_uri, ttl_seconds=settings.cache_ttl_minutes * 60)
-    try:
-        cache.set("report_json", raw)
-        logger.info("Saved report to MongoDB")
-    finally:
-        cache.close()
 
     logger.info(
         "Wrote %s (%s current, %s behind, %s unmapped) → %s",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -177,6 +178,7 @@ async def build_report(
     cache_path: Path | None = None,
     cache_lock: asyncio.Lock | None = None,
     eln_overrides: dict[str, str] | None = None,
+    on_batch_saved: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Build report in batches to limit load on release-monitoring/Koji.
 
@@ -230,6 +232,8 @@ async def build_report(
                 build_meta=build_meta,
                 cache_lock=cache_lock,
             )
+            if on_batch_saved is not None:
+                on_batch_saved(final)
             logger.info(
                 "Saved partial cache %s/%s → %s",
                 processed,

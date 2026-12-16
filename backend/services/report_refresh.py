@@ -41,6 +41,12 @@ async def run_report_refresh(app) -> bool:
             return True
         eln_overrides = await fetch_eln_overrides(settings.eln_overrides_url)
         logger.info("Background report refresh starting (%s packages)", len(names))
+        mem = app.state.cache
+
+        def on_batch(partial: dict) -> None:
+            """Update in-memory cache so users see progress during refresh."""
+            mem.set("report_json", partial)
+
         raw = await build_report(
             names,
             app.state.anitya,
@@ -52,8 +58,9 @@ async def run_report_refresh(app) -> bool:
             cache_path=path,
             cache_lock=app.state.cache_lock,
             eln_overrides=eln_overrides,
+            on_batch_saved=on_batch,
         )
-        app.state.cache.set("report_json", raw)
+        mem.set("report_json", raw)
         logger.info("Background report refresh complete → %s", path)
         return True
     except Exception as exc:
